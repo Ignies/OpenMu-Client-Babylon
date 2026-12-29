@@ -1,34 +1,39 @@
-import { Matrix, Vector2, Vector3 } from '../../controllers/render/babylon/exports';
+import { Matrix, Vector2, type Viewport } from '../../controllers/render/babylon/exports';
 import {
   clearScreenPositionListeners,
   emitScreenPosition,
   emitScreenPositionFrameEnd,
 } from '../../controllers/interface/screenPositionBus';
-import { Entity, ISystemFactory } from '../world';
+import type { Entity, ISystemFactory } from '../world';
 
 const DIST = 10;
 
 const DIST_SQUARED = DIST ** 2;
 
-const ZERO_MATRIX = Matrix.Identity();
+
+/** Babylon ProjectToRef with identity world, shared across world-space anchors.
+ * Keep the same Float32 matrix product and viewport origin on both backends. */
+function screenProjectionToRef(
+  viewProjection: Matrix, viewport: Viewport, halfZ: boolean, out: Matrix
+): void {
+  const w = viewport.width / 2, h = viewport.height / 2;
+  Matrix.FromValuesToRef(
+    w, 0, 0, 0,
+    0, -h, 0, 0,
+    0, 0, halfZ ? 1 : 0.5, 0,
+    viewport.x + w, viewport.y + h, halfZ ? 0 : 0.5, 1, out
+  );
+  viewProjection.multiplyToRef(out, out);
+}
 
 export const CalculateScreenPositionSystem: ISystemFactory = world => {
   const query = world.with('screenPosition', 'worldIndex', 'transform');
 
-  const finalPosition = Vector3.Zero();
-  const screenPosition = Vector3.Zero();
   const viewProjection = Matrix.Identity();
 
-  const tmp1 = Vector3.Zero();
-  const tmp2 = Vector3.Zero();
-  const sidePosition = Vector3.Zero();
-  const sideScreen = Vector3.Zero();
+  const projection = Matrix.Identity();
 
-  const result = {
-    entity: null as Entity | null,
-    screenPosition: Vector2.Zero(),
-  };
-
+  const result = Vector2.Zero();
   const hiddenEntities = new Set<Entity>();
 
   query.onEntityRemoved.subscribe(e => {
@@ -51,6 +56,13 @@ export const CalculateScreenPositionSystem: ISystemFactory = world => {
       const camera = scene.activeCamera;
       if (!camera) return;
 
+      const entities = query.entities;
+      const count = entities.length;
+      if (!count) {
+        emitScreenPositionFrameEnd();
+        return;
+      }
+
       const renderW = engine.getRenderWidth();
       const renderH = engine.getRenderHeight();
       camera.viewport.toGlobalToRef(renderW, renderH, world.viewport);
@@ -62,6 +74,8 @@ export const CalculateScreenPositionSystem: ISystemFactory = world => {
         .getViewMatrix()
         .multiplyToRef(camera.getProjectionMatrix(), viewProjection);
 
+      screenProjectionToRef(viewProjection, world.viewport, engine.isNDCHalfZRange, projection);
+
       // Labels are CSS-positioned, so convert render pixels to CSS pixels
       // (device pixel ratio / hardware scaling).
       const canvas = engine.getRenderingCanvas();
@@ -72,52 +86,44 @@ export const CalculateScreenPositionSystem: ISystemFactory = world => {
 
       const mapParent = world.mapParent.position;
 
-      const playerTransform = playerEntity.transform;
-      tmp1.x = playerTransform.pos.x + (playerTransform.posOffset?.x ?? 0);
-      tmp1.y = playerTransform.pos.y + (playerTransform.posOffset?.y ?? 0);
-      tmp1.z = playerTransform.pos.z + (playerTransform.posOffset?.z ?? 0);
+      const hero = playerEntity.transform;
+      const hx = hero.pos.x + (hero.posOffset?.x ?? 0);
+      const hy = hero.pos.y + (hero.posOffset?.y ?? 0);
+      const hz = hero.pos.z + (hero.posOffset?.z ?? 0);
+      const m = projection.m;
 
-      query.entities.forEach(entity => {
+      // A listener may remove entities. Keep forEach's initial upper bound
+      // and skip indices vacated by Miniplex during synchronous dispatch.
+      for (let i = 0; i < count && i < entities.length; i++) {
+        const entity = entities[i];
         if (world.mapIndex !== entity.worldIndex) {
           if (!hiddenEntities.has(entity)) {
             hiddenEntities.add(entity);
             entity.screenPosition.x = entity.screenPosition.y = 0;
-            result.screenPosition.copyFrom(entity.screenPosition);
-            emitScreenPosition(entity, result.screenPosition);
+            result.copyFrom(entity.screenPosition);
+            emitScreenPosition(entity, result);
           }
-          return;
+          continue;
         }
-
-        screenPosition.setAll(0);
 
         // Anchor at the rendered position: `transform.pos` is the tile
         // corner, `posOffset` centres characters on the tile (RenderSystem /
         // HeadTrackingSystem apply the same sum).
         const { pos, posOffset } = entity.transform;
-        finalPosition.x = pos.x + (posOffset?.x ?? 0) + mapParent.x;
-        finalPosition.y = pos.y + (posOffset?.y ?? 0) + mapParent.y;
-        finalPosition.z = pos.z + (posOffset?.z ?? 0) + mapParent.z;
-
-        tmp2.copyFrom(finalPosition);
-
-        finalPosition.y += entity.screenPosition.worldOffsetZ;
-
-        const distSquared = Vector3.DistanceSquared(tmp1, tmp2);
-
-        if (distSquared < DIST_SQUARED) {
-          Vector3.ProjectToRef(
-            finalPosition,
-            ZERO_MATRIX,
-            viewProjection,
-            world.viewport,
-            screenPosition
-          );
-        }
-
+        const x = pos.x + (posOffset?.x ?? 0) + mapParent.x;
+        const y = pos.y + (posOffset?.y ?? 0) + mapParent.y;
+        const z = pos.z + (posOffset?.z ?? 0) + mapParent.z;
+        const dx = hx - x, dy = hy - y, dz = hz - z;
         const scrPos = entity.screenPosition;
-
-        scrPos.x = screenPosition.x / ratioX;
-        scrPos.y = screenPosition.y / ratioY;
+        if (dx * dx + dy * dy + dz * dz < DIST_SQUARED) {
+          // Match Babylon TransformCoordinates exactly, omitting unused depth.
+          const top = y + scrPos.worldOffsetZ;
+          const rw = 1 / (x * m[3] + top * m[7] + z * m[11] + m[15]);
+          scrPos.x = (x * m[0] + top * m[4] + z * m[8] + m[12]) * rw / ratioX;
+          scrPos.y = (x * m[1] + top * m[5] + z * m[9] + m[13]) * rw / ratioY;
+        } else {
+          scrPos.x = scrPos.y = 0;
+        }
 
         // An emoji bubble hangs off its own world anchor (over the head, or
         // on the shoulder facing the camera - placed by EmojiBubbleSystem)
@@ -126,55 +132,30 @@ export const CalculateScreenPositionSystem: ISystemFactory = world => {
         const bubble = entity.emojiBubble;
 
         if (bubble) {
-          sidePosition.x = bubble.anchor.x + mapParent.x;
-          sidePosition.y = bubble.anchor.y + mapParent.y;
-          sidePosition.z = bubble.anchor.z + mapParent.z;
-
-          // Behind the camera the projection folds back onto the screen, so
-          // test the clip-space w before trusting it.
-          const m = viewProjection.m;
-          const w =
-            sidePosition.x * m[3] +
-            sidePosition.y * m[7] +
-            sidePosition.z * m[11] +
-            m[15];
-
+          const bx = bubble.anchor.x + mapParent.x;
+          const by = bubble.anchor.y + mapParent.y;
+          const bz = bubble.anchor.z + mapParent.z;
+          // The viewport matrix preserves clip w. Test before division and
+          // reuse the same value for both CSS coordinates.
+          const w = bx * m[3] + by * m[7] + bz * m[11] + m[15];
           if (w > 0) {
-            Vector3.ProjectToRef(
-              sidePosition,
-              ZERO_MATRIX,
-              viewProjection,
-              world.viewport,
-              sideScreen
-            );
-
-            bubble.screenX = sideScreen.x / ratioX;
-            bubble.screenY = sideScreen.y / ratioY;
+            const rw = 1 / w;
+            bubble.screenX = (bx * m[0] + by * m[4] + bz * m[8] + m[12]) * rw / ratioX;
+            bubble.screenY = (bx * m[1] + by * m[5] + bz * m[9] + m[13]) * rw / ratioY;
             bubble.onScreen = true;
           } else {
             bubble.onScreen = false;
           }
         }
 
-        result.screenPosition.copyFrom(scrPos);
-
-        const uiDistSqrt = scrPos.x * scrPos.x + scrPos.y * scrPos.y;
-
-        const isHidden = uiDistSqrt < 0.1;
-
-        if (isHidden) {
-          if (!hiddenEntities.has(entity)) {
-            hiddenEntities.add(entity);
-            emitScreenPosition(entity, result.screenPosition);
-          }
-
-          return;
+        if (scrPos.x * scrPos.x + scrPos.y * scrPos.y < 0.1) {
+          if (hiddenEntities.has(entity)) continue;
+          hiddenEntities.add(entity);
+        } else if (hiddenEntities.size) {
+          hiddenEntities.delete(entity);
         }
-
-        hiddenEntities.delete(entity);
-
-        emitScreenPosition(entity, result.screenPosition);
-      });
+        emitScreenPosition(entity, result.copyFrom(scrPos));
+      }
 
       emitScreenPositionFrameEnd();
     },

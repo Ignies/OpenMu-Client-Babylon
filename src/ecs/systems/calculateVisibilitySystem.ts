@@ -52,8 +52,10 @@ export const CalculateVisibilitySystem: ISystemFactory = world => {
 
       const playerEntity = world.playerEntity;
 
+      const entities = query.entities;
       if (!playerEntity) {
-        for (const { visibility } of query) {
+        for (let i = entities.length - 1; i >= 0; i--) {
+          const { visibility } = entities[i];
           if (visibility.state === 'visible') continue;
 
           visibility.state = 'visible';
@@ -64,22 +66,25 @@ export const CalculateVisibilitySystem: ISystemFactory = world => {
         return;
       }
 
-      for (const { transform, visibility } of query) {
+      const { x, z } = playerEntity.transform.pos;
+      const visibleSquared = visibleRange * visibleRange;
+      const nearbySquared = nearbyRange * nearbyRange;
+      for (let i = entities.length - 1; i >= 0; i--) {
+        const { visibility, transform } = entities[i];
         visibility.lastChecked -= dt;
 
         if (visibility.lastChecked > 0) continue;
 
         visibility.swept = true;
 
-        const distance = Math.sqrt(
-          Math.pow(transform.pos.x - playerEntity.transform.pos.x, 2) +
-            Math.pow(transform.pos.z - playerEntity.transform.pos.z, 2)
-        );
+        const dx = transform.pos.x - x;
+        const dz = transform.pos.z - z;
+        const distanceSquared = dx * dx + dz * dz;
 
-        if (distance <= visibleRange) {
+        if (distanceSquared <= visibleSquared) {
           visibility.state = 'visible';
           visibility.lastChecked = 0.2;
-        } else if (distance <= nearbyRange) {
+        } else if (distanceSquared <= nearbySquared) {
           visibility.state = 'nearby';
           visibility.lastChecked = 0.3;
         } else {
