@@ -40,6 +40,9 @@ The entity world (miniplex) and the systems that step it every frame, in a fixed
   `ClothSystem` -> `cloth.update` (and each character's cloths, named by `cloaksFor`).
 - `World.byNetId` indexes every entity with `netId` + `transform`, kept by the query's add / remove
   hooks. The newest add wins; removing one entity of a shared id falls back to the survivor.
+- The visibility sweep compares squared tile distances before applying the ground item cap.
+- Labels and emoji anchors share the current camera's viewport projection for one frame.
+  An empty query still signals the end of the frame.
 - The terrain readers on `World` are stubs until `loadMapIntoScene` binds them to the loaded map.
 - `world.ts` declines hot updates: a second `World` class would fork the ECS.
 
