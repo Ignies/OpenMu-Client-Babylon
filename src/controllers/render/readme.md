@@ -161,7 +161,7 @@ There is no `index.ts` facade; other folders import the modules directly.
 - `renderingStyle.test.ts`: style readers, tier gating, the material snapshot and toon binds; the
   cinematic trim is one kept object.
 - `renderScale.test.ts`: slider steps, `clampRenderScale`, `applyRenderScale` on the device ratio.
-- `staticClips.test.ts`: still animation detection and `settleStillAnimations`.
+- `staticClips.test.ts`: still animation detection, shared targets and pose restoration on restart.
 - `viewPlanes.test.ts`: `viewDepth`, matching `BoundingSphere.isInFrustum`.
 - `babylon/bitmapDecode.test.ts`: decode options, bitmap closing, the install probe.
 - `babylon/compileWait.test.ts`: a compiling shader is not given up while the page is hidden; shown,
