@@ -20,7 +20,8 @@ import { liveTileArrays } from '../../terrain/tileTextureArray';
  * way - by measuring instead of reasoning.
  */
 export function installMaterialDebug(scene: Scene): void {
-  (globalThis as Record<string, unknown>).muMat = () => {
+  const host = globalThis as Record<string, unknown>;
+  const inspect = () => {
     const tier = materialQuality();
 
     const materials = livePbrMaterials().map(m => ({
@@ -75,6 +76,11 @@ export function installMaterialDebug(scene: Scene): void {
     console.log(JSON.stringify(report, null, 2));
     return report;
   };
+
+  host.muMat = inspect;
+  scene.onDisposeObservable.addOnce(() => {
+    if (host.muMat === inspect) delete host.muMat;
+  });
 
   console.log('[mu] material debug ready - run muMat() in the console');
 }

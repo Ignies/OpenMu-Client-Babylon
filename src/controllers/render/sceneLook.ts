@@ -42,6 +42,10 @@ const GLOW_MAX_INTENSITY = 0.45;
 
 export type SceneLook = {
   glow: GlowLayer;
+  probeTimer: number;
+  probeVersion: number;
+  hasSources: boolean;
+  target?: RenderTargetTexture;
 };
 
 type AreaMoodName = AreaLookName;
@@ -111,14 +115,14 @@ export function applySceneLook(
     return ((trimEmissive(mesh) as Texture | null) ?? own)!;
   };
 
-  const look = { glow };
+  const look: SceneLook = { glow, probeTimer: 0, probeVersion: 0, hasSources: false };
 
-  driveGlowList(scene, glow);
+  driveGlowList(scene, look);
   syncGlowIntensity(look);
   syncPbrDetail();
   installMaterialDebug(scene);
 
-  onGameOptionsChanged(() => {
+  const stopOptions = onGameOptionsChanged(() => {
     syncMaterialQuality(scene);
     syncPbrDetail();
     syncGlowIntensity(look);
@@ -126,7 +130,11 @@ export function applySceneLook(
 
   // A pack change repoints the textures that are already parsed, so what is
   // on screen - the hero and the monsters included - changes where it stands.
-  onTexturePackChanged(() => syncTexturePack());
+  const stopPacks = onTexturePackChanged(() => syncTexturePack());
+  scene.onDisposeObservable.addOnce(() => {
+    stopOptions();
+    stopPacks();
+  });
 
   return look;
 }
@@ -159,12 +167,11 @@ export function setAreaMood(name: AreaMoodName | null, rect?: AreaRect): void {
  */
 const GLOW_PROBE_INTERVAL = 0.25;
 
-let glowProbeTimer = 0;
-let glowSourcesPresent = false;
+let glowProbeVersion = 0;
 
 /** Re-checks on the next frame instead of waiting out the interval. */
 export function requestGlowProbe(): void {
-  glowProbeTimer = 0;
+  glowProbeVersion++;
 }
 
 // The option reads behind the source test, refreshed once per frame: the
@@ -219,16 +226,14 @@ function anyGlowSource(scene: Scene): boolean {
  * the few meshes that glow. The layer rebuilds its target on a size change,
  * so the per-frame update re-drives it whenever it is a new one.
  */
-let drivenGlowTexture: RenderTargetTexture | null = null;
-
-function driveGlowList(scene: Scene, glow: GlowLayer): void {
-  const texture = (glow as unknown as { _mainTexture?: RenderTargetTexture })
+function driveGlowList(scene: Scene, look: SceneLook): void {
+  const texture = (look.glow as unknown as { _mainTexture?: RenderTargetTexture })
     ._mainTexture;
 
-  if (!texture || texture === drivenGlowTexture) return;
+  if (!texture || texture === look.target) return;
 
-  drivenGlowTexture = texture;
-  driveRenderList(scene, texture, isGlowSource, 'active');
+  look.target = texture;
+  driveRenderList(scene, texture, isGlowSource, 'active', () => look.glow.isEnabled);
 }
 
 /** Per frame: the glow layer's on/off gate. */
@@ -238,18 +243,23 @@ export function updateSceneLook(
 ): void {
   if (!look) return;
 
-  glowProbeTimer -= scene.getEngine().getDeltaTime() / 1000;
+  if (!(look.glow.intensity > 0)) {
+    look.probeTimer = 0; // Recheck sources immediately on re-enable.
+    if (look.glow.isEnabled) look.glow.isEnabled = false;
+    return;
+  }
 
-  if (glowProbeTimer <= 0) {
-    glowProbeTimer = GLOW_PROBE_INTERVAL;
-    glowSourcesPresent = anyGlowSource(scene);
+  look.probeTimer -= scene.getEngine().getDeltaTime() / 1000;
+
+  if (look.probeTimer <= 0 || look.probeVersion !== glowProbeVersion) {
+    look.probeVersion = glowProbeVersion;
+    look.probeTimer = GLOW_PROBE_INTERVAL;
+    look.hasSources = anyGlowSource(scene);
   } else {
     syncGlowSourceOptions();
   }
 
-  driveGlowList(scene, look.glow);
+  driveGlowList(scene, look);
 
-  const enabled = glowSourcesPresent && look.glow.intensity > 0;
-
-  if (look.glow.isEnabled !== enabled) look.glow.isEnabled = enabled;
+  if (look.glow.isEnabled !== look.hasSources) look.glow.isEnabled = look.hasSources;
 }
