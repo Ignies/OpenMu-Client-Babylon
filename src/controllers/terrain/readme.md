@@ -54,6 +54,8 @@ water, ground picks, minimap data and the base class for map objects. There is n
 - `getTerrainData` uploads the ground mesh, the height map texture and the picker, builds the
   material (`terrainMaterial.ts`: tile splat, overlays, cutout, water), the outer edge (tiers
   only) and the grass, and returns the world accessors.
+- `tilePack.ts` copies native-size layers directly. Nearest sampling reuses repeated rows
+  and linear sampling reuses wrapped column weights across rows.
 - Light: `terrainDynamicLight.ts` keeps the bake plus this frame's emitters per tile
   (`PrimaryTerrainLight`) and uploads the delta as an RGBA texture whose alpha is the roof mask.
   `terrainLighting.ts` is the one GLSL writer of ground light (Classic: bake + delta,
