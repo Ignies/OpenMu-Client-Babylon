@@ -49,6 +49,21 @@ export function decodeTGA(name: string, tga: Uint8Array): DecodedTGA {
   const topDown = (descriptor & TGA_TOP_LEFT_ORIGIN) !== 0;
   const pixels = new Uint8ClampedArray(width * height * 4);
 
+  if (pixelDepth === 32) {
+    // Explicit little-endian words work at any byte offset. Swap red and blue only.
+    const out = new DataView(pixels.buffer);
+    let dst = 0;
+    for (let y = 0; y < height; y++) {
+      let src = start + (topDown ? y : height - y - 1) * width * 4;
+      for (let x = 0; x < width; x++, src += 4, dst += 4) {
+        const bgra = view.getUint32(src, true);
+        const rgba = (bgra & 0xff00ff00) | ((bgra & 0xff) << 16) | ((bgra >>> 16) & 0xff);
+        out.setUint32(dst, rgba, true);
+      }
+    }
+    return { width, height, pixels };
+  }
+
   for (let y = 0; y < height; y++) {
     const srcRow = topDown ? y : height - 1 - y;
     let src = start + srcRow * width * bytesPerPixel;
@@ -58,7 +73,7 @@ export function decodeTGA(name: string, tga: Uint8Array): DecodedTGA {
       pixels[dst] = tga[src + 2];
       pixels[dst + 1] = tga[src + 1];
       pixels[dst + 2] = tga[src];
-      pixels[dst + 3] = bytesPerPixel === 4 ? tga[src + 3] : 255;
+      pixels[dst + 3] = 255;
 
       src += bytesPerPixel;
       dst += 4;
