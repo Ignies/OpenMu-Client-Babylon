@@ -85,15 +85,10 @@ const astar = {
       currentNode.closed = true;
 
       // Find all neighbors for the current node.
-      const neighbors = graph.neighbors(currentNode);
+      const neighbors = graph.neighbors(currentNode, true);
 
       for (let i = 0, il = neighbors.length; i < il; ++i) {
         const neighbor = neighbors[i];
-
-        if (neighbor.closed || neighbor.isWall()) {
-          // Not a valid node to process, skip to next neighbor.
-          continue;
-        }
 
         // The g score is the shortest distance from start to current node.
         // We need to check if the path we have arrived at this neighbor is the shortest one we have seen yet.
@@ -107,7 +102,6 @@ const astar = {
           neighbor.h = neighbor.h || heuristic(neighbor, end);
           neighbor.g = gScore;
           neighbor.f = neighbor.g + neighbor.h;
-          graph.markDirty(neighbor);
           if (closest) {
             // If the neighbour is closer than the current closestNode or if it's equally close but has
             // a cheaper path than the current closest node then it becomes the closest node
@@ -121,6 +115,7 @@ const astar = {
 
           if (!beenVisited) {
             // Pushing to heap will put it in proper place based on the 'f' value.
+            graph.markDirty(neighbor);
             openHeap.push(neighbor);
           } else {
             // Already seen the node, but since it has been rescored we need to reorder it in the heap
@@ -178,40 +173,55 @@ const astar = {
  */
 class Graph {
   readonly diagonal: boolean;
-  readonly nodes: GridNode[] = [];
-  readonly grid: GridNode[][] = [];
-
-  private dirtyNodes: GridNode[] = [];
-  /** Scratch for `neighbors`: at most 8 entries, reused between calls. */
+  // A tile holds its weight until a search or a caller needs its node.
+  private readonly cells: (number | GridNode)[][];
+  private readonly dirtyNodes: GridNode[] = [];
   private readonly neighborScratch: GridNode[] = [];
+  private flatNodes?: GridNode[];
+  private expanded = false;
 
   constructor(gridIn: number[][], options: { diagonal?: boolean } = {}) {
     this.diagonal = !!options.diagonal;
-
-    for (let x = 0; x < gridIn.length; x++) {
-      this.grid[x] = [];
-
-      for (let y = 0, row = gridIn[x]; y < row.length; y++) {
-        const node = new GridNode(x, y, row[y]);
-        this.grid[x][y] = node;
-        this.nodes.push(node);
-      }
-    }
-    this.init();
+    this.cells = gridIn.map(column => column.slice());
   }
 
-  private init(): void {
-    this.dirtyNodes = [];
-    for (let i = 0; i < this.nodes.length; i++) {
-      astar.cleanNode(this.nodes[i]);
+  getNode(x: number, y: number): GridNode | undefined {
+    const cell = this.cells[x]?.[y];
+    if (typeof cell !== 'number') return cell;
+    return (this.cells[x][y] = new GridNode(x, y, cell));
+  }
+
+  getWeight(x: number, y: number) {
+    const cell = this.cells[x][y];
+    return typeof cell === 'number' ? cell : cell.weight;
+  }
+
+  setWeight(x: number, y: number, weight: number) {
+    const cell = this.cells[x]?.[y];
+    if (typeof cell === 'number') this.cells[x][y] = weight;
+    else if (cell) cell.weight = weight;
+  }
+
+  // Compatibility views for callers explicitly requesting every node.
+  get grid(): GridNode[][] {
+    if (!this.expanded) {
+      for (let x = 0; x < this.cells.length; x++) {
+        for (let y = 0; y < this.cells[x].length; y++) this.getNode(x, y);
+      }
+      this.expanded = true;
     }
+    return this.cells as GridNode[][];
+  }
+
+  get nodes(): GridNode[] {
+    return (this.flatNodes ??= this.grid.flat());
   }
 
   cleanDirty() {
     for (let i = 0; i < this.dirtyNodes.length; i++) {
       astar.cleanNode(this.dirtyNodes[i]);
     }
-    this.dirtyNodes = [];
+    this.dirtyNodes.length = 0;
   }
 
   markDirty(node: GridNode): void {
@@ -225,55 +235,40 @@ class Graph {
    * the server only checks the tile each step lands on. The returned array is
    * scratch, valid until the next call.
    */
-  neighbors(node: GridNode) {
+  neighbors(node: GridNode, openOnly = false) {
     const ret = this.neighborScratch;
-    ret.length = 0;
+    let size = 0;
     const x = node.x;
     const y = node.y;
-    const grid = this.grid;
-
-    const colW = grid[x - 1];
-    const colE = grid[x + 1];
-    const col = grid[x];
-
-    const west = colW ? colW[y] : undefined;
-    const east = colE ? colE[y] : undefined;
-    const south = col ? col[y - 1] : undefined;
-    const north = col ? col[y + 1] : undefined;
-
-    if (west) ret.push(west);
-    if (east) ret.push(east);
-    if (south) ret.push(south);
-    if (north) ret.push(north);
-
-    if (this.diagonal) {
-      // Southwest
-      if (colW && colW[y - 1]) ret.push(colW[y - 1]);
-      // Southeast
-      if (colE && colE[y - 1]) ret.push(colE[y - 1]);
-      // Northwest
-      if (colW && colW[y + 1]) ret.push(colW[y + 1]);
-      // Northeast
-      if (colE && colE[y + 1]) ret.push(colE[y + 1]);
+    // Preserve the original visit order, including ties in the heap.
+    const count = this.diagonal ? 8 : 4;
+    for (let i = 0; i < count; i++) {
+      const nx = x + DX[i];
+      const ny = y + DY[i];
+      const column = this.cells[nx];
+      const cell = column?.[ny];
+      if (typeof cell === 'number') {
+        if (openOnly && cell === 0) continue;
+        const neighbor = new GridNode(nx, ny, cell);
+        column[ny] = neighbor;
+        ret[size++] = neighbor;
+      } else if (cell && (!openOnly || (!cell.closed && !cell.isWall()))) {
+        ret[size++] = cell;
+      }
     }
-
+    ret.length = size;
     return ret;
   }
 
   toString() {
-    const graphString = [];
-    const nodes = this.grid;
-    for (let x = 0; x < nodes.length; x++) {
-      const rowDebug = [];
-      const row = nodes[x];
-      for (let y = 0; y < row.length; y++) {
-        rowDebug.push(row[y].weight);
-      }
-      graphString.push(rowDebug.join(' '));
-    }
-    return graphString.join('\n');
+    return this.cells
+      .map(column => column.map(cell => (typeof cell === 'number' ? cell : cell.weight)).join(' '))
+      .join('\n');
   }
 }
+
+const DX = [-1, 1, 0, 0, -1, 1, -1, 1];
+const DY = [0, 0, -1, 1, -1, -1, 1, 1];
 
 class GridNode<TValue = number> {
   f = 0;
