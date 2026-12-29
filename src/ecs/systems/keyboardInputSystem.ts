@@ -1,4 +1,5 @@
 import { EventBus } from '../../core/eventBus';
+import { inputListeners, onWorldEvent } from '../worldEvents';
 import { MsgBox } from '../../controllers/interface';
 import {
   isCapturingKey,
@@ -60,6 +61,7 @@ export function openPregameMenu(): boolean {
 export const KeyboardInputSystem: ISystemFactory = world => {
   const pressedKeys = new Set<string>();
 
+  const listeners = inputListeners(world);
   document.addEventListener('keydown', e => {
     // A CJK composition in progress: the syllable is not committed yet, and
     // Enter / Escape belong to the IME (229 is the legacy IME keyCode).
@@ -142,14 +144,14 @@ export const KeyboardInputSystem: ISystemFactory = world => {
       EventBus.emit('keyPressed', e.code);
     }
     pressedKeys.add(e.code);
-  });
+  }, listeners);
 
   document.addEventListener('keyup', e => {
     if (pressedKeys.has(e.code)) {
       EventBus.emit('keyReleased', e.code);
     }
     pressedKeys.delete(e.code);
-  });
+  }, listeners);
 
   const clear = () => {
     pressedKeys.forEach(code => {
@@ -159,14 +161,12 @@ export const KeyboardInputSystem: ISystemFactory = world => {
     pressedKeys.clear();
   };
 
-  EventBus.on('pageVisibilityChanged', visible => {
+  onWorldEvent(world, 'pageVisibilityChanged', visible => {
     if (visible) return;
     clear();
   });
 
-  window.addEventListener('blur', () => {
-    clear();
-  });
+  window.addEventListener('blur', clear, listeners);
 
   const keyboardInput = world.keyboardInput;
 

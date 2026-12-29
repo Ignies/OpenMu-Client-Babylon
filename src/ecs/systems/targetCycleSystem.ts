@@ -1,4 +1,4 @@
-import { EventBus } from '../../core/eventBus';
+import { onWorldEvent } from '../worldEvents';
 import { isKey } from '../../controllers/interface/keyBindings';
 import { isAttackableEntity } from './attackSystem';
 import type { Entity, ISystemFactory } from '../world';
@@ -45,7 +45,7 @@ export const TargetCycleSystem: ISystemFactory = world => {
     );
   };
 
-  EventBus.on('keyPressed', code => {
+  onWorldEvent(world, 'keyPressed', code => {
     if (!isKey('targetNearest', code)) return;
 
     const hero = world.playerEntity;

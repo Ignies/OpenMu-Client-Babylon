@@ -1,7 +1,7 @@
 import type { ISystemFactory } from '../world';
 import { Loading } from '../../controllers/loading';
 import { AppState, UIState } from '../../controllers/interface/uiState';
-import { EventBus } from '../../core/eventBus';
+import { onWorldEvent } from '../worldEvents';
 import { isStaged, sceneHeld } from '../../controllers/loading/sceneGate';
 import { packRepaintsPending } from '../../controllers/assets/texturePacks';
 
@@ -47,11 +47,11 @@ export const SceneReadySystem: ISystemFactory = world => {
     Loading.setLoadingProgress(reported);
   };
 
-  EventBus.on('warpCompleted', () => {
+  onWorldEvent(world, 'warpCompleted', () => {
     mapLoaded = true;
   });
 
-  EventBus.on('requestWarp', () => {
+  onWorldEvent(world, 'requestWarp', () => {
     mapLoaded = false;
     waited = 0;
     readyWait = 0;

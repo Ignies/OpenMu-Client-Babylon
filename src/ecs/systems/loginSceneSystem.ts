@@ -4,6 +4,7 @@ import { CharSelect } from '../../modules/character_select';
 import { AppState, UIState } from '../../controllers/interface/uiState';
 import { ENUM_WORLD } from '@/core/types';
 import { EventBus } from '../../core/eventBus';
+import { onWorldEvent } from '../worldEvents';
 import { Vector3, type ArcRotateCamera } from '../../controllers/render/babylon/exports';
 import {
   loadCameraWalkScript,
@@ -270,7 +271,7 @@ export const LoginSceneSystem: ISystemFactory = world => {
     along = 0;
   };
 
-  EventBus.on('warpCompleted', resetTour);
+  onWorldEvent(world, 'warpCompleted', resetTour);
 
   const tourPoint = { x: 0, y: 0, level: 8, accel: 0 };
   const eyePoint = { x: 0, y: 0, level: 8, accel: 0 };

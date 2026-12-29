@@ -1,5 +1,5 @@
 import { Vector3, type Scene } from '../../controllers/render/babylon/exports';
-import { EventBus } from '../../core/eventBus';
+import { onWorldEvent } from '../worldEvents';
 import { playBurst, type BurstKind } from '../../controllers/fx/bursts';
 import { playUiSound } from '../../controllers/sound/ui';
 import { TerrainDecal } from '../../controllers/fx/moveTargetEffect';
@@ -53,7 +53,7 @@ export const ObjectEffectSystem: ISystemFactory = world => {
   const pool: TerrainDecal[] = [];
   let glowSeq = 0;
 
-  EventBus.on('objectEffect', ({ entity, effect }) => {
+  onWorldEvent(world, 'objectEffect', ({ entity, effect }) => {
     // ReceiveDisplayEffectViewport 0x10 (WSclient.cpp:9653): SOUND_LEVEL_UP,
     // 2D, for any player in view.
     if (effect === 'levelUp') playUiSound('levelUp');
