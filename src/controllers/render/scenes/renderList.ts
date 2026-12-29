@@ -15,6 +15,7 @@ type Driven = {
   readonly rt: RenderTargetTexture;
   predicate: (mesh: AbstractMesh) => boolean;
   readonly scope: RenderListScope;
+  enabled?: () => boolean;
   readonly list: AbstractMesh[];
   wasEmpty: boolean;
   release: () => void;
@@ -43,7 +44,7 @@ function fill(
     if (d.predicate(mesh)) list[n++] = mesh;
   }
 
-  list.length = n;
+  if (list.length !== n) list.length = n;
 
   const empty = n === 0;
 
@@ -91,7 +92,12 @@ function driversFor(scene: Scene): SceneDrivers {
     const active = scene.getActiveMeshes();
 
     for (const d of created.driven) {
-      if (d.scope === 'active') fill(scene, d, active.data, active.length);
+      if (d.scope !== 'active') continue;
+      if (d.enabled && !d.enabled()) {
+        if (d.list.length) d.list.length = 0;
+        continue;
+      }
+      fill(scene, d, active.data, active.length);
     }
   });
 
@@ -108,9 +114,10 @@ export function driveRenderList(
   scene: Scene,
   rt: RenderTargetTexture,
   predicate: (mesh: AbstractMesh) => boolean,
-  scope: RenderListScope = 'scene'
+  scope: RenderListScope = 'scene',
+  enabled?: () => boolean
 ): () => void {
-  const entry = driversFor(scene);
+  let entry = driversFor(scene);
 
   // Typed non-nullable, checked for truthiness at runtime (objectRenderer.js).
   (rt as unknown as { renderListPredicate: null }).renderListPredicate = null;
@@ -126,17 +133,22 @@ export function driveRenderList(
 
   if (existing && existing.scope === scope) {
     existing.predicate = predicate;
-    rt.renderList = existing.list;
+    existing.enabled = enabled;
+    if (rt.renderList !== existing.list) rt.renderList = existing.list;
 
     return existing.release;
   }
 
-  existing?.release();
+  if (existing) {
+    existing.release();
+    entry = driversFor(scene);
+  }
 
   const d: Driven = {
     rt,
     predicate,
     scope,
+    enabled,
     list: [],
     wasEmpty: true,
     release: () => {},
@@ -144,8 +156,16 @@ export function driveRenderList(
 
   d.release = () => {
     const index = entry.driven.indexOf(d);
-    if (index >= 0) entry.driven.splice(index, 1);
+    if (index < 0) return;
+    entry.driven.splice(index, 1);
+    rt.onDisposeObservable.removeCallback(d.release);
     if (rt.renderList === d.list) rt.renderList = null;
+    d.list.length = 0;
+    if (!entry.driven.length) {
+      scene.onBeforeRenderTargetsRenderObservable.remove(entry.beforeTargets);
+      scene.onAfterActiveMeshesEvaluationObservable.remove(entry.afterEvaluation);
+      drivers.delete(scene);
+    }
   };
 
   rt.renderList = d.list;
