@@ -83,7 +83,7 @@ const SHADOW_DILATE = 3 / TILE_CM;
  */
 const SHADOW_LIFT = 2 / TILE_CM;
 
-const shadowMaterials: (CustomMaterial | null)[] = [];
+const shadowMaterials = new WeakMap<Scene, (CustomMaterial | undefined)[]>();
 
 function createShadowMaterial(scene: Scene, slot: number): CustomMaterial {
   const material = new CustomMaterial(`objectShadow${slot}`, scene);
@@ -335,17 +335,21 @@ function createShadowMaterial(scene: Scene, slot: number): CustomMaterial {
 }
 
 export function getShadowMaterial(scene: Scene, slot: number): CustomMaterial {
-  const existing = shadowMaterials[slot];
-
-  if (!existing || existing.getScene() !== scene) {
-    const created = createShadowMaterial(scene, slot);
-
-    shadowMaterials[slot] = created;
-
-    return created;
+  let materials = shadowMaterials.get(scene);
+  if (!materials) {
+    materials = [];
+    shadowMaterials.set(scene, materials);
   }
 
-  return existing;
+  const existing = materials[slot];
+  if (existing) return existing;
+
+  const created = createShadowMaterial(scene, slot);
+  materials[slot] = created;
+  created.onDisposeObservable.addOnce(() => {
+    materials[slot] = undefined;
+  });
+  return created;
 }
 
 /**

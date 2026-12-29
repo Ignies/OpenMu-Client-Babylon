@@ -1,3 +1,6 @@
+import { NullEngine } from '@babylonjs/core/Engines/nullEngine';
+import { Scene } from '@babylonjs/core/scene';
+import { getEmptyTexture } from './babylon/emptyTexture';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.hoisted(() => {
@@ -5,7 +8,7 @@ vi.hoisted(() => {
   g.location ??= { href: 'http://localhost/', search: '', hostname: 'localhost', protocol: 'http:' };
 });
 
-const { SHADOW_FOLD, blobShadowsActive, setShadowWorld, shadowLean } = await import('./objectShadow');
+const { getShadowMaterial, SHADOW_FOLD, blobShadowsActive, setShadowWorld, shadowLean } = await import('./objectShadow');
 const { ENUM_WORLD } = await import('../../core/types');
 
 // RenderBodyShadow's sx: 2500 in Battle Castle, 2000 elsewhere (ZzzBMD.cpp:2784).
@@ -41,4 +44,26 @@ describe('the Classic shadow fold', () => {
       expect(fold(y, a)).toBeCloseTo((y * (a + SX)) / (y - SY), 5);
     }
   });
+});
+
+it('shares shadow materials and placeholders only within their live scene', () => {
+  const engine = new NullEngine();
+  const a = new Scene(engine);
+  const b = new Scene(engine);
+  try {
+    const first = getShadowMaterial(a, 0);
+    const second = getShadowMaterial(b, 0);
+    expect(second.diffuseTexture).toBe(getEmptyTexture(b));
+    expect(first.diffuseTexture).not.toBe(second.diffuseTexture);
+    expect(getShadowMaterial(a, 0)).toBe(first);
+    first.dispose();
+    const texture = getEmptyTexture(a);
+    texture.dispose();
+    expect(getEmptyTexture(a)).not.toBe(texture);
+    expect(getShadowMaterial(a, 0)).not.toBe(first);
+    a.dispose();
+    expect(getShadowMaterial(b, 0)).toBe(second);
+  } finally {
+    engine.dispose();
+  }
 });
