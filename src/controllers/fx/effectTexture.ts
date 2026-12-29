@@ -5,69 +5,77 @@ import { imageMimeOf } from '@/core/imageBytes';
 
 const OZJ_HEADER_SIZE = 24;
 
-const textureCache = new Map<string, Promise<Texture>>();
+// Scenes may share a download while each creates its own texture.
+const downloads = new Map<string, Promise<Blob>>();
+function effectImage(file: string): Promise<Blob> {
+  let pending = downloads.get(file);
+  if (!pending) {
+    pending = downloadDataFile(file)
+      .then(bytes => {
+        const image = bytes.slice(OZJ_HEADER_SIZE);
+        return new Blob([image], { type: imageMimeOf(image) });
+      })
+      .finally(() => downloads.delete(file));
+    downloads.set(file, pending);
+  }
+  return pending;
+}
 
-/** An effect texture from the original `Data/` tree (OZJ or OZT), one shared copy per file. */
+// Babylon textures belong to a scene. A shared file never implies a shared GPU handle.
+const textures = new WeakMap<Scene, Map<string, Promise<Texture>>>();
+
 export function loadEffectTexture(scene: Scene, file: string): Promise<Texture> {
-  const cached = textureCache.get(file);
-  if (cached) return cached;
+  let cache = textures.get(scene);
+  if (!cache) {
+    cache = new Map();
+    textures.set(scene, cache);
+  }
+  const existing = cache.get(file);
+  if (existing) return existing;
 
-  const pending = (async () => {
-    // A file this version's tree does not have goes through the sprite
-    // loader too: it hands back a 1x1 transparent pixel, so the effect draws
-    // nothing instead of retrying a 404 every frame (`hasDataFile`).
-    if (/\.ozt$/i.test(file) || !hasDataFile(file)) {
-      // OZT (TGA with alpha): decoded through the sprite loader.
-      const sprite = await loadMuSprite(file);
-      return await new Promise<Texture>((resolve, reject) => {
-        const texture = new Texture(
-          sprite.url,
-          scene,
-          undefined,
-          undefined,
-          undefined,
-          () => resolve(texture),
-          (message, exception) => reject(exception ?? new Error(message ?? file))
-        );
-        texture.wrapU = Texture.CLAMP_ADDRESSMODE;
-        texture.wrapV = Texture.CLAMP_ADDRESSMODE;
-      });
-    }
+  const evict = () => {
+    if (cache.get(file) === pending) cache.delete(file);
+  };
+  const pending = load(scene, file, evict);
+  cache.set(file, pending);
+  void pending.catch(error => {
+    evict();
+    reportLoadFailure(file)(error);
+  });
+  return pending;
+}
 
-    const ozj = await downloadDataFile(file);
+async function load(scene: Scene, file: string, evict: () => void): Promise<Texture> {
+  // OZT and the transparent fallback belong to the sprite cache, including their URLs.
+  const own = !/\.ozt$/i.test(file) && hasDataFile(file);
+  const source = own ? await effectImage(file) : (await loadMuSprite(file)).url;
+  if (scene.isDisposed) throw new Error('Disposed scene loading ' + file);
 
-    const image = ozj.slice(OZJ_HEADER_SIZE);
-    const blob = new Blob([image], { type: imageMimeOf(image) });
-
-    return await new Promise<Texture>((resolve, reject) => {
+  const url = typeof source === 'string' ? source : URL.createObjectURL(source);
+  return new Promise<Texture>((resolve, reject) => {
+    let loading = true;
+    try {
       const texture = new Texture(
-        URL.createObjectURL(blob),
-        scene,
-        undefined,
-        undefined,
-        undefined,
-        () => resolve(texture),
-        (message, exception) => {
-          console.error(`Could not load effect texture ${file}:`, message ?? exception);
-          reject(exception ?? new Error(message ?? file));
+        url, scene, undefined, undefined, undefined,
+        () => {
+          loading = false;
+          resolve(texture);
+        },
+        (message, error) => {
+          loading = false;
+          reject(error ?? new Error(message ?? file));
+          texture.dispose();
         }
       );
-
-      texture.wrapU = Texture.CLAMP_ADDRESSMODE;
-      texture.wrapV = Texture.CLAMP_ADDRESSMODE;
-    });
-  })();
-
-  // Consumers that dispose a shared texture (particle systems do by default)
-  // would otherwise leave the cache handing out a dead handle for the rest of
-  // the session; evicting on dispose makes the next ask reload instead.
-  void pending.then(texture => {
-    texture.onDisposeObservable.addOnce(() => {
-      if (textureCache.get(file) === pending) textureCache.delete(file);
-    });
-  }).catch(reportLoadFailure(file));
-
-  textureCache.set(file, pending);
-
-  return pending;
+      texture.wrapU = texture.wrapV = Texture.CLAMP_ADDRESSMODE;
+      texture.onDisposeObservable.addOnce(() => {
+        if (own) URL.revokeObjectURL(url);
+        evict();
+        if (loading) reject(new Error('Disposed texture loading ' + file));
+      });
+    } catch (error) {
+      if (own) URL.revokeObjectURL(url);
+      reject(error);
+    }
+  });
 }

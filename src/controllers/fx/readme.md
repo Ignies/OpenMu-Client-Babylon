@@ -27,7 +27,7 @@ shared pools, textures and particle recipes other folders reuse.
   - `effectParticles.ts`: the map-object sprite pool (`Emission`, `ParticleEmitter`,
     `BonedParticleEmitter`, `HeldSprites`, `spawnParticle`, `emissionsFor`, `NodeTurn`, `NO_TURN`); `BonedParticleEmitter`
     and `BonedEmission` are also on `index.ts` for map object classes.
-  - `effectTexture.ts`: `loadEffectTexture` (the shared effect texture cache).
+  - `effectTexture.ts`: `loadEffectTexture` (one texture per live scene and file, with shared in-flight downloads).
   - `moveTargetEffect.ts`: `TerrainDecal`, `MoveTargetEffect` (the click-to-move marker).
   - `ambientParticles.ts` `createAmbientSystem`, `boids.ts` `boidsFor` / `boidFactoryFor`,
     `bursts.ts` `playBurst`, `fireworks.ts` `spawnFireworks`, `firecrackerRise.ts` `spawnFirecrackerRise`
