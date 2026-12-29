@@ -1,8 +1,6 @@
 import type { IVector2Like } from '@babylonjs/core/Maths/math.like';
 import { Graph, type GridNode, astar } from './astar';
 
-type Grid = number[][];
-
 type MapInfo = {
   width: number;
   height: number;
@@ -32,17 +30,8 @@ type Pathfinding<TValue> = {
 export function createPathfinding<TValue = number>(
   mapInfo: MapInfo
 ): Pathfinding<TValue> {
-  const grid: Grid = [];
-
-  for (let i = 0; i < mapInfo.width; i++) {
-    grid[i] = [];
-    for (let j = 0; j < mapInfo.height; j++) {
-      grid[i][j] = 1;
-    }
-  }
-  //TODO handle cell size
-
-  const graph = new Graph(grid, { diagonal: true });
+  const open = new Array<number>(mapInfo.height).fill(1);
+  const graph = new Graph(new Array(mapInfo.width).fill(open), { diagonal: true });
 
   /**
    * Tile under a world point. Clamped to the map: a click that lands past
@@ -62,12 +51,15 @@ export function createPathfinding<TValue = number>(
     return { x: ind[0], y: ind[1] };
   }
 
-  const getNode = (i: number, j: number): GridNode<TValue> | undefined => {
-    const a = graph.grid[i];
-    if (a == null) return undefined;
+  const getNode = (x: number, y: number) =>
+    graph.getNode(x, y) as GridNode<TValue> | undefined;
 
-    return a[j] as GridNode<TValue>;
-  };
+  function patch(ids: number[], weight: number) {
+    if (!Array.isArray(ids)) return;
+    for (const id of ids) {
+      graph.setWeight(Math.floor(id / mapInfo.height), id % mapInfo.height, weight);
+    }
+  }
 
   function indexToId(i: number, j: number): number {
     return i * mapInfo.height + j;
@@ -81,8 +73,9 @@ export function createPathfinding<TValue = number>(
     search: (from, to, options) => {
       const startPoint = posToIndex(from);
       const finishPoint = posToIndex(to);
-      const start = graph.grid[startPoint[0]][startPoint[1]];
-      const finish = graph.grid[finishPoint[0]][finishPoint[1]];
+      const start = graph.getNode(...startPoint);
+      const finish = graph.getNode(...finishPoint);
+      if (!start || !finish) throw new RangeError('Invalid pathfinding coordinates');
       // `closest`: a click on (or walled off from) an unwalkable tile still
       // walks the hero as far toward it as the map allows, the way the
       // original's `PathFinding2` does, instead of ignoring the click.
@@ -104,18 +97,18 @@ export function createPathfinding<TValue = number>(
       return getNode(startPoint[0], startPoint[1]);
     },
     generateString: () => {
-      const s: number[] = new Array(mapInfo.height * mapInfo.width);
-      graph.grid.forEach(r => {
-        s.push(...r.map(node => node.weight));
-      });
-      return s.join('');
+      let s = '';
+      for (let x = 0; x < mapInfo.width; x++) {
+        for (let y = 0; y < mapInfo.height; y++) s += graph.getWeight(x, y);
+      }
+      return s;
     },
-    parseString: (str: string) => {
-      graph.grid.forEach((row, i) => {
-        row.forEach((_, j) => {
-          graph.grid[i][j].weight = str[indexToId(i, j)] === '0' ? 0 : 1;
-        });
-      });
+    parseString: str => {
+      for (let x = 0; x < mapInfo.width; x++) {
+        for (let y = 0; y < mapInfo.height; y++) {
+          graph.setWeight(x, y, str[indexToId(x, y)] === '0' ? 0 : 1);
+        }
+      }
     },
     idToIndex: (id, ref) => {
       const x = Math.floor(id / mapInfo.height);
@@ -128,40 +121,12 @@ export function createPathfinding<TValue = number>(
       return [x, z];
     },
     indexToId,
-    applyOpenedPatch: (ids: number[]) => {
-      ids.forEach(id => {
-        const x = Math.floor(id / mapInfo.height);
-        const z = id % mapInfo.height;
-
-        const row = graph.grid[x];
-        if (row == null) return;
-        const col = row[z];
-        if (col == null) return;
-
-        col.weight = 1;
-      });
-    },
-    applyClosedPatch: (ids: number[]) => {
-      if (!ids || !Array.isArray(ids)) return;
-
-      ids.forEach(id => {
-        const x = Math.floor(id / mapInfo.height);
-        const z = id % mapInfo.height;
-
-        const row = graph.grid[x];
-        if (row == null) return;
-        const col = row[z];
-        if (col == null) return;
-
-        col.weight = 0;
-      });
-    },
+    applyOpenedPatch: ids => patch(ids, 1),
+    applyClosedPatch: ids => patch(ids, 0),
     clear: () => {
-      graph.grid.forEach(row => {
-        row.forEach(node => {
-          node.weight = 1;
-        });
-      });
+      for (let x = 0; x < mapInfo.width; x++) {
+        for (let y = 0; y < mapInfo.height; y++) graph.setWeight(x, y, 1);
+      }
     },
   };
 }

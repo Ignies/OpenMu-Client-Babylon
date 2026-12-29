@@ -40,6 +40,8 @@ pathfinding. Nothing here knows about a skill, a window or a map.
 ## How it works
 - `astar.ts` is javascript-astar 0.4.1 (MIT) changed for the MU grid (8-connected 256x256 tiles,
   the original's `PathFinding2`):
+  - tiles start as numeric weights. A search or lookup creates a node on first use. Terrain
+    patches update existing nodes in place. Reading `graph.grid` or `graph.nodes` requests all nodes.
   - the default heuristic is octile; manhattan over-estimated and made the hero zig-zag.
   - a diagonal step is allowed when its destination tile is walkable, even if both tiles it cuts
     past are blocked. The original and the server check only the destination, and some maps
@@ -74,7 +76,8 @@ pathfinding. Nothing here knows about a skill, a window or a map.
 
 ## Tests
 - `pathfinding.test.ts`: the Elbeland bridge pinch (a diagonal past two blocked tiles is walkable)
-  and a closed tile is never walked onto.
+  and a closed tile is never walked onto. Also covers opening and closing a route, saving and
+  loading weights, and keeping node references across map resets.
 - `turnAngle.test.ts`: every direction byte turns into a yaw and back to itself.
 - `binaryUtils.test.ts`: packet strings read as UTF-8, stop at the NUL, keep non-UTF-8 bytes one per
   character, and come out of a generated reader decoded.
