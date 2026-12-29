@@ -90,11 +90,12 @@ function applyStillValue(targeted: TargetedAnimation): void {
 export function settleStillAnimations(group: AnimationGroup): number {
   if (group.isStarted && !group.isPlaying) return 0;
 
-  const still = group.targetedAnimations.filter(targeted =>
+  const tracks = group.targetedAnimations;
+  const still = tracks.filter(targeted =>
     isStillAnimation(targeted.animation)
   );
 
-  if (still.length === group.targetedAnimations.length) still.pop();
+  if (still.length === tracks.length) still.pop();
   if (still.length === 0) return 0;
 
   const running = group.isStarted;
@@ -103,7 +104,15 @@ export function settleStillAnimations(group: AnimationGroup): number {
 
   if (running) group.stop(true);
 
-  for (const targeted of still) group.removeTargetedAnimation(targeted.animation);
+  // Babylon removes every binding of an animation. Compact by binding instead
+  // so an all-still group keeps its last target even when the clip is shared.
+  let kept = 0;
+  let removed = 0;
+  for (const track of tracks) {
+    if (track === still[removed]) removed++;
+    else tracks[kept++] = track;
+  }
+  tracks.length = kept;
 
   group.onAnimationGroupPlayObservable.add(() => {
     for (const targeted of still) applyStillValue(targeted);

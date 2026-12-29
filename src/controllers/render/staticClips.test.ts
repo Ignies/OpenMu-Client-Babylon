@@ -144,6 +144,29 @@ describe('staticClips', () => {
     expect(running.isStarted).toBe(true);
   });
 
+  it('keeps a running pose playable when two targets share one animation', () => {
+    const a = new TransformNode('a', scene);
+    const b = new TransformNode('b', scene);
+    const pose = new Vector3(4, 5, 6);
+    const clip = vector3Clip('pose', 'position', [pose, pose.clone()]);
+    const group = new AnimationGroup('shared', scene);
+    group.addTargetedAnimation(clip, a);
+    const last = group.addTargetedAnimation(clip, b);
+    group.start(true, 1.5);
+
+    expect(settleStillAnimations(group)).toBe(1);
+    expect(group.targetedAnimations).toHaveLength(1);
+    expect(group.targetedAnimations[0]).toBe(last);
+    expect(group.isStarted).toBe(true);
+    expect(group.speedRatio).toBe(1.5);
+    expect(a.position.asArray()).toEqual([4, 5, 6]);
+
+    group.stop();
+    a.position.set(0, 0, 0);
+    group.start(true);
+    expect(a.position.asArray()).toEqual([4, 5, 6]);
+  });
+
   it('leaves a paused group alone', () => {
     const node = new TransformNode('n', scene);
     const group = new AnimationGroup('frozen', scene);
