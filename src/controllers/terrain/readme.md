@@ -96,6 +96,7 @@ water, ground picks, minimap data and the base class for map objects. There is n
   `terrainParse.worker.ts` and a wrapper with an inline fallback in `terrainParseClient.ts`.
 
 ## Tests
+- `parseTerrainLight.test.ts` checks wrapped normals, buffer reuse and the border lift.
 - `versions/shared/maps/mapRows.golden.test.ts`: every world's overlays, snow bed, water, rest
   objects, lean boxes, fixups and grass, pinned across the move into the map folders.
 - `mapTerrain.test.ts`: only Icarus hides its ground; rest objects and lean boxes and the
@@ -124,10 +125,10 @@ water, ground picks, minimap data and the base class for map objects. There is n
   `CSWaterTerrain` wave constants, stays in the amplitude bound; the ambient ring spreads and damps.
 
 ## Notes
-- `createTerrainNormal.ts`: plain floats instead of `Vector3[]` (65 536 fewer allocations, and it
-  runs in the worker). Two face normals per texel, summed, not normalised. When a face has zero
-  area the original's hoisted `face_normal` keeps the previous face's normal; `fnx/fny/fnz` copy
-  that (unreachable with `TERRAIN_SCALE = 1`, kept anyway).
+- `createTerrainNormal.ts` sums two unit face normals per texel. Both cross products have a
+  vertical component of `TERRAIN_SCALE` squared, so a zero-area face is impossible on this grid.
+  `parseTerrainLight.ts` reuses the private normal array for RGB after reading each triple.
+  The optional border lift visits each ring in row order, including each corner once.
 - `minimapData.ts`: `Data/World{n}/Minimap.bmd` is `MAX_MINI_MAP_DATA` (100) BUX-encoded records,
   a 45-byte tail and a checksum (`GenerateCheckSum2(..., 0x2BC1)`). A record is 4-byte aligned:
   `BYTE Kind` (0 end, 1 NPC, 2 portal), `int Location[2]`, `int Rotation`, `char Name[100]` = 116
