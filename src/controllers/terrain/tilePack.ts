@@ -19,21 +19,28 @@ function blitNearest(
 ): void {
   const base = layer * size * size * 4;
 
+  const { data, width, height } = tile;
+  // Treat RGBA as opaque 32-bit words when the decoder gave aligned rows.
+  const words = data.byteOffset % 4 === 0 && data.byteLength === width * height * 4
+    ? new Uint32Array(data.buffer, data.byteOffset, data.byteLength / 4) : null;
+  const target = words && new Uint32Array(out.buffer);
+  let previous = -1;
   for (let y = 0; y < size; y++) {
-    const sy = ((y * tile.height) / size) | 0;
-    const sourceRow = sy * tile.width * 4;
-    const targetRow = base + y * size * 4;
-
-    for (let x = 0; x < size; x++) {
-      const sx = ((x * tile.width) / size) | 0;
-      const s = sourceRow + sx * 4;
-      const t = targetRow + x * 4;
-
-      out[t] = tile.data[s];
-      out[t + 1] = tile.data[s + 1];
-      out[t + 2] = tile.data[s + 2];
-      out[t + 3] = tile.data[s + 3];
+    const sy = Math.floor(y * height / size);
+    const start = base + y * size * 4;
+    if (y > 0 && sy === previous) {
+      out.copyWithin(start, start - size * 4, start);
+    } else if (target && words) {
+      for (let x = 0; x < size; x++) {
+        target[start / 4 + x] = words[sy * width + Math.floor(x * width / size)];
+      }
+    } else {
+      for (let x = 0; x < size; x++) {
+        const offset = (sy * width + Math.floor(x * width / size)) * 4;
+        for (let c = 0; c < 4; c++) out[start + x * 4 + c] = data[offset + c];
+      }
     }
+    previous = sy;
   }
 }
 
@@ -51,6 +58,17 @@ function blitLinear(
   const base = layer * size * size * 4;
   const { width, height, data } = tile;
 
+  // Column offsets and weights repeat on every target row. Retain double
+  // precision until Math.round, including wrapped seam samples.
+  const taps = new Float64Array(size * 3);
+  for (let x = 0; x < size; x++) {
+    const sx = ((x + 0.5) * width) / size - 0.5;
+    const x0 = Math.floor(sx);
+    taps[x * 3] = (((x0 % width) + width) % width) * 4;
+    taps[x * 3 + 1] = ((((x0 + 1) % width) + width) % width) * 4;
+    taps[x * 3 + 2] = sx - x0;
+  }
+
   for (let y = 0; y < size; y++) {
     const sy = ((y + 0.5) * height) / size - 0.5;
     const y0 = Math.floor(sy);
@@ -60,11 +78,7 @@ function blitLinear(
     const targetRow = base + y * size * 4;
 
     for (let x = 0; x < size; x++) {
-      const sx = ((x + 0.5) * width) / size - 0.5;
-      const x0 = Math.floor(sx);
-      const fx = sx - x0;
-      const c0 = (((x0 % width) + width) % width) * 4;
-      const c1 = ((((x0 + 1) % width) + width) % width) * 4;
+      const c0 = taps[x * 3], c1 = taps[x * 3 + 1], fx = taps[x * 3 + 2];
       const t = targetRow + x * 4;
 
       for (let c = 0; c < 4; c++) {
@@ -87,7 +101,12 @@ export function packLayers(
   const blit = linear ? blitLinear : blitNearest;
 
   for (let layer = 0; layer < tiles.length; layer++) {
-    blit(tiles[layer], data, layer, size);
+    const tile = tiles[layer];
+    if (tile.width === size && tile.height === size && tile.data.length === size * size * 4) {
+      data.set(tile.data, layer * size * size * 4);
+    } else {
+      blit(tile, data, layer, size);
+    }
   }
 
   return data;
