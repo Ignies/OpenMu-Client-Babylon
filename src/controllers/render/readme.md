@@ -230,6 +230,8 @@ There is no `index.ts` facade; other folders import the modules directly.
   from `framePacer.fps` re-read twice a second; a level is left over 0.85 / 0.55 of the target, one step a
   reading, so a crowd at the edge does not flicker. At level 2 other players' Fenrir body bolts stop too (idea from
   skualsito/Mu-La-Ronda 0b4d25d4a); the hero's never do.
+- Shadow material slots and the placeholder texture are cached per scene. Disposing either
+  resource evicts its own entry so the next lookup can rebuild it.
 - `objectShadow.ts`: `SHADOW_ALPHA_CUTOFF` is 0.1, not the caster's 0.25, because MU's TGAs carry
   partial alpha across whole surfaces (capes, visors) and 0.25 punched holes in the shadow. The torch
   direction slot was removed: it doubled shadows near braziers and broke indoors. `SHADOW_DILATE`
