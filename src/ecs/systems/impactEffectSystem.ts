@@ -1,5 +1,5 @@
 import type { ISystemFactory } from '../world';
-import { EventBus } from '../../core/eventBus';
+import { onWorldEvent } from '../worldEvents';
 import { spawnHitImpact } from '../../controllers/fx/impactVisuals';
 
 /**
@@ -15,7 +15,7 @@ import { spawnHitImpact } from '../../controllers/fx/impactVisuals';
  * effect (`monsterVisualSystem.ts`).
  */
 export const ImpactEffectSystem: ISystemFactory = world => {
-  EventBus.on('objectDamaged', ({ entity, healthDamage, shieldDamage }) => {
+  onWorldEvent(world, 'objectDamaged', ({ entity, healthDamage, shieldDamage }) => {
     if (entity.worldIndex !== undefined && entity.worldIndex !== world.mapIndex)
       return;
     spawnHitImpact(world.scene, entity, healthDamage, shieldDamage);

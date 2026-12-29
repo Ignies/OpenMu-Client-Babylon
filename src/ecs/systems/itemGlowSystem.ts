@@ -23,7 +23,7 @@ import { effects, type EffectHandle } from '../../controllers/fx';
 import { bonePos, entityGone, entityPos, entityYaw, followEntity, tmpA } from '../../controllers/fx/core';
 import type { Vector3 } from '../../controllers/render/babylon/exports';
 import { requestGlowProbe } from '../../controllers/render/sceneLook';
-import { EventBus } from '../../core/eventBus';
+import { onWorldEvent } from '../worldEvents';
 import { itemSelfLight, lightItem, type ItemLampKind } from '../../controllers/lighting/items';
 import type { LightSource } from '../../controllers/lighting/lightSource';
 import { shownGear, type Gear } from '../../controllers/actors';
@@ -304,7 +304,7 @@ export const ItemGlowSystem: ISystemFactory = world => {
   // position on the next apply of their items. Note what it is *not* for: the
   // crackle vanishing across a gate was never this - see itemCrackle.ts's
   // `disposeCrackleMaterial`, which is the actual cause and the actual fix.
-  EventBus.on('warpCompleted', ({ map }) => {
+  onWorldEvent(world, 'warpCompleted', ({ map }) => {
     // Warping to the map you are already on reloads nothing.
     if (map === lampWorld) return;
     lampWorld = map;

@@ -1,4 +1,4 @@
-import { EventBus } from '../../core/eventBus';
+import { onWorldEvent } from '../worldEvents';
 import type { Entity, ISystemFactory, World } from '../world';
 import { isNpcOrTrapType } from './attackSystem';
 import { Economy } from '../../modules/economy/economy';
@@ -73,13 +73,13 @@ export const NameTagSystem: ISystemFactory = world => {
 
   const byNetId = (netId: number) => world.getByNetId(netId) ?? null;
 
-  EventBus.on('objectMessage', ({ netId, message }) => {
+  onWorldEvent(world, 'objectMessage', ({ netId, message }) => {
     const entity = byNetId(netId);
     if (!entity || !entity.objectNameInWorld) return;
     addChat(entity, message, bubbleLifetime(message));
   });
 
-  EventBus.on('chatMessage', ({ sender, message }) => {
+  onWorldEvent(world, 'chatMessage', ({ sender, message }) => {
     // `AssignChat`: players first, then monsters/NPCs, matched by name.
     const entity =
       named.entities.find(

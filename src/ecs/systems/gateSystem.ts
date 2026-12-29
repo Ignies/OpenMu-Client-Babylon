@@ -3,7 +3,7 @@ import { enterGateRequest } from '../../modules/warp';
 import { Session } from '../../modules/session';
 import { Loading } from '../../controllers/loading';
 import { findEntranceGateAt, loadGates, type Gate } from '@/controllers/assets/mu';
-import { EventBus } from '../../core/eventBus';
+import { onWorldEvent } from '../worldEvents';
 import { prefetchWorldTerrain } from '../../controllers/assets/prefetchWorld';
 import { isSliding } from './positionSlideSystem';
 
@@ -22,7 +22,7 @@ export const GateSystem: ISystemFactory = world => {
     err => console.error('Could not load the gate table:', err)
   );
 
-  EventBus.on('warpCompleted', () => {
+  onWorldEvent(world, 'warpCompleted', () => {
     requestedGate = null;
   });
 

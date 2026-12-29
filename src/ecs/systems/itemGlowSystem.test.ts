@@ -1,3 +1,4 @@
+import { Observable } from '@babylonjs/core/Misc/observable';
 import { describe, expect, it, vi } from 'vitest';
 import type { Gear } from '../../controllers/actors';
 
@@ -57,10 +58,11 @@ describe('the Infinity Arrow quiver', () => {
       transform: { pos: { x: 0, y: 0, z: 0 } },
     };
     const list = (items: unknown[]) => Object.assign(items, { onEntityRemoved: { subscribe() {} } });
+    const disposed = new Observable<void>();
     const world = {
       with: (...keys: string[]) => list(keys.includes('droppedItem') ? [] : [hero]),
       gameTime: { TotalGameTime: { TotalSeconds: 0 } },
-      scene: null,
+      scene: { onDisposeObservable: disposed },
       mapIndex: 0,
     };
     const system = ItemGlowSystem(world as never);
@@ -75,6 +77,7 @@ describe('the Infinity Arrow quiver', () => {
       system.update?.(0 as never);
       expect(meshes[0].metadata.bodyLight).toBe('plain');
     } finally {
+      disposed.notifyObservers(undefined);
       setFidelityChoice(FIDELITY_DEFAULT, {});
     }
   });

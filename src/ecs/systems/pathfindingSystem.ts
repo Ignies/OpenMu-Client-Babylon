@@ -6,7 +6,7 @@ import {
 } from '../../controllers/render/babylon/exports';
 import type { ISystemFactory, World } from '../world';
 import { TERRAIN_SIZE } from '../../controllers/terrain/consts';
-import { EventBus } from '../../core/eventBus';
+import { onWorldEvent } from '../worldEvents';
 
 /** Dev switch: draw the tiles of each path the hero walks. */
 const DEBUG_PATHFINDING = false;
@@ -16,7 +16,7 @@ export const PathfindingSystem: ISystemFactory = world => {
 
   let init = false;
 
-  EventBus.on('warpCompleted', () => {
+  onWorldEvent(world, 'warpCompleted', () => {
     init = false;
   });
 

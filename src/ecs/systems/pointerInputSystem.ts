@@ -1,3 +1,4 @@
+import { inputListeners } from '../worldEvents';
 import {
   Color3,
   Matrix,
@@ -285,15 +286,16 @@ export const PointerInputSystem: ISystemFactory = world => {
     }
   });
 
+  const listeners = inputListeners(world);
   window.addEventListener('lostpointercapture', () => {
     world.pointerPressed = false;
     world.rightPointerPressed = false;
-  });
+  }, listeners);
 
   scene
     .getEngine()
     .getRenderingCanvas()
-    ?.addEventListener('contextmenu', e => e.preventDefault());
+    ?.addEventListener('contextmenu', e => e.preventDefault(), listeners);
 
   let delay = 0;
 

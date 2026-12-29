@@ -4,7 +4,7 @@ import { Drops } from '../../modules/drops';
 import { QuickItemActions } from '../../modules/inventory/quickItemActions';
 import { pickGround } from '../../controllers/terrain/terrainPick';
 import { bottomBarScreenHeight } from '../../controllers/interface/components/mu_window';
-import { EventBus } from '../../core/eventBus';
+import { inputListeners, onWorldEvent } from '../worldEvents';
 import type { Entity, ISystemFactory, World } from '../world';
 import { isSliding } from './positionSlideSystem';
 
@@ -47,9 +47,9 @@ export const ItemPickupSystem: ISystemFactory = world => {
   let pointerY = -1;
   // No window under the tests' node.
   if (typeof window !== 'undefined') {
-    window.addEventListener('pointermove', e => (pointerY = e.clientY), { passive: true });
+    window.addEventListener('pointermove', e => (pointerY = e.clientY), { passive: true, ...inputListeners(world) });
   }
-  EventBus.on('keyPressed', code => {
+  onWorldEvent(world, 'keyPressed', code => {
     if (code !== 'Space' || Bag.pickedItem) return;
     if (pointerY >= window.innerHeight - bottomBarScreenHeight()) return;
     autoGetItem(world);
