@@ -31,10 +31,6 @@ const VIGNETTE_CUT = 0.85;
  */
 const MAX_GAIN = 3;
 
-function ringOf(x: number, y: number): number {
-  return Math.min(x, y, TERRAIN_SIZE - 1 - x, TERRAIN_SIZE - 1 - y);
-}
-
 /** Rec. 709 luma of one texel of the decoded bake. */
 function luma(light: Float32Array, o: number): number {
   return 0.2126 * light[o] + 0.7152 * light[o + 1] + 0.0722 * light[o + 2];
@@ -45,22 +41,16 @@ function luma(light: Float32Array, o: number): number {
  * Rewritten in place.
  */
 export function liftBorderVignette(light: Float32Array): void {
-  const sums = new Float64Array(SETTLED_TO);
-  const counts = new Int32Array(SETTLED_TO);
-
-  for (let y = 0; y < TERRAIN_SIZE; y++) {
-    for (let x = 0; x < TERRAIN_SIZE; x++) {
-      const ring = ringOf(x, y);
-      if (ring >= SETTLED_TO) continue;
-
-      sums[ring] += luma(light, (y * TERRAIN_SIZE + x) * 3);
-      counts[ring]++;
-    }
-  }
-
+  // Visit each perimeter in row order to preserve the previous luma sum.
   const means = new Float64Array(SETTLED_TO);
   for (let r = 0; r < SETTLED_TO; r++) {
-    means[r] = counts[r] > 0 ? sums[r] / counts[r] : 0;
+    const end = TERRAIN_SIZE - 1 - r;
+    let total = 0;
+    for (let y = r; y <= end; y++) {
+      const step = y === r || y === end ? 1 : end - r;
+      for (let x = r; x <= end; x += step) total += luma(light, (y * TERRAIN_SIZE + x) * 3);
+    }
+    means[r] = total / (4 * (end - r));
   }
 
   let settled = 0;
@@ -80,24 +70,18 @@ export function liftBorderVignette(light: Float32Array): void {
 
   if (span < 0) return;
 
-  const gains = new Float64Array(span + 1);
   for (let r = 0; r <= span; r++) {
-    const want = means[r] > 0 ? settled / means[r] : 1;
-    gains[r] = Math.max(1, Math.min(MAX_GAIN, want));
-  }
-
-  for (let y = 0; y < TERRAIN_SIZE; y++) {
-    for (let x = 0; x < TERRAIN_SIZE; x++) {
-      const ring = ringOf(x, y);
-      if (ring > span) continue;
-
-      const gain = gains[ring];
-      if (gain <= 1) continue;
-
-      const o = (y * TERRAIN_SIZE + x) * 3;
-      light[o] = Math.min(1, light[o] * gain);
-      light[o + 1] = Math.min(1, light[o + 1] * gain);
-      light[o + 2] = Math.min(1, light[o + 2] * gain);
+    const gain = means[r] > 0 ? Math.min(MAX_GAIN, settled / means[r]) : 1;
+    if (gain <= 1) continue;
+    const end = TERRAIN_SIZE - 1 - r;
+    for (let y = r; y <= end; y++) {
+      const step = y === r || y === end ? 1 : end - r;
+      for (let x = r; x <= end; x += step) {
+        const o = (y * TERRAIN_SIZE + x) * 3;
+        light[o] = Math.min(1, light[o] * gain);
+        light[o + 1] = Math.min(1, light[o + 1] * gain);
+        light[o + 2] = Math.min(1, light[o + 2] * gain);
+      }
     }
   }
 }
