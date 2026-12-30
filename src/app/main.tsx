@@ -1,5 +1,5 @@
 /**
- * Bootstrap: resolve the game version, then boot the app.
+ * Bootstrap: resolve the game version and initial UI language, then boot the app.
  *
  * The version comes from the active server profile's tag (the persisted
  * selection; `versionIdForTag` defaults to season6), its body from a
@@ -8,6 +8,7 @@
  * whole app graph behind it read `gameVersion` at module scope, so they are
  * imported only after it is assigned.
  */
+import { i18n } from '../i18n';
 import { ServerConfig } from '../modules/servers/serverConfig';
 import { loadGameVersion, versionIdForTag } from '../version';
 // Imported for its one side effect: the `mu-mobile` root class has to be on
@@ -21,7 +22,7 @@ import { watchInstallState } from '../modules/options/pwaInstall';
 watchInstallState();
 
 async function bootstrap() {
-  await loadGameVersion(versionIdForTag(ServerConfig.active.version));
+  await Promise.all([i18n.ready, loadGameVersion(versionIdForTag(ServerConfig.active.version))]);
   await import('./boot');
 }
 

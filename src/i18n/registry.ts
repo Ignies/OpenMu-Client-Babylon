@@ -1,7 +1,7 @@
 /**
  * THE TEXT REGISTRY - every line of every language, filled by the owners.
  *
- * Built-in owners register at boot (`sources.ts`); a streamed module calls
+ * Built-in text loads at boot or on a later language switch. A streamed module calls
  * `registerText` when it arrives. A later line for the same key replaces the
  * earlier one (a version overriding a window's text). Plain data, no mobx:
  * `index.ts` turns `onTextRegistered` into a redraw.
@@ -24,6 +24,12 @@ export function registerText(code: string, strings: TextStrings): void {
   if (!table) tables.set(code, (table = Object.create(null) as Record<string, string>));
   Object.assign(table, strings);
   for (const watcher of watchers) watcher();
+}
+
+// A streamed module may have registered overrides while the built-in table was loading.
+export function installTranslation(code: string, strings: TextStrings): void {
+  // This language is still inactive. The code change triggers the redraw.
+  tables.set(code, Object.assign(Object.create(null), strings, tables.get(code)));
 }
 
 /** One language's line, or undefined when that language has none. */

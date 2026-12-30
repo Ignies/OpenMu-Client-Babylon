@@ -9,7 +9,7 @@ single owner stays here, in `text/`. English is the source and the fallback.
   filled from `params`. Read it inside an `observer` render so it follows a language change.
 - `registerText(code, strings)`: adds or replaces lines of one language at run time (a streamed
   module's text). A later line for the same key wins.
-- `i18n`: the selector side: `languages`, `language`, `current`, `setLanguage(code)`,
+- `i18n`: the selector side: `ready`, `languages`, `language`, `current`, `setLanguage(code)`,
   `register(layer)`, `translated(key)`, and the current `dataPack` / `dataEncoding` /
   `dataRepairs` / `itemNameFixes` / `dialogPageFixes`.
 - `onLanguageChanged(fn)`: for things `t()` cannot redraw (the `Data/Local` tables are fetched
@@ -34,9 +34,15 @@ single owner stays here, in `text/`. English is the source and the fallback.
 - `en.ts` is required; it holds the keys the owner owns. Every other `<code>.ts` translates them.
 
 ## How it works
-- `sources.ts` finds every text file with one eager `import.meta.glob` (under Bun, where there is
-  no Vite, it walks the folders instead; `tools/i18n.ts` uses that). `index.ts` registers each
-  file under its file name's code at load. `registry.ts` keeps one table per language.
+- English ships with the client. Vite runs `bun tools/i18n.ts bundle` at build time and emits
+  one `assets/language-<code>-<build>.json` per other language. Dev and Vitest use the full
+  eager glob. Bun reads the same owners from disk for the build and the translator's sheet.
+- `app/main.tsx` awaits `i18n.ready` alongside the game version. `await i18n.setLanguage(code)`
+  waits for a new table. Cached choices take effect synchronously. Concurrent requests for
+  the same language share one download and only the latest choice can change the UI.
+- A failed download or an eight-second timeout keeps the current language (English at boot)
+  and saved preference. The picker can retry. Tables stay available for the life of the page.
+  A registration from a streamed module takes precedence even if the download finishes later.
 - `t(key)` reads the current language's line, else English, else the key itself. Every
   `registerText` bumps an observable, so text that arrives after boot redraws what is on screen.
 - Keys are typed by declaration merging, so no central key list is kept by hand: `index.ts`
@@ -110,6 +116,7 @@ quest dialogue pages by number.
 - `coverage.test.ts` (rules in `coverage.ts`): every built-in owner has an `en.ts`, every language
   file for every owner, every key translated, no stray keys, every `{hole}` and `%` spec kept, no
   key owned twice.
+- `deferred.test.ts`: boot fallback, retries, shared requests, overrides and rapid changes.
 - `registry.test.ts`: late registration, English then key fallback, overrides, redraw.
 - `itemNames.test.ts`: the Spanish item name fixes are wired in, hit the right record of
   `Data/Local/Spn/item_spn.bmd`, change it, and leave no scroll called "Rollo".

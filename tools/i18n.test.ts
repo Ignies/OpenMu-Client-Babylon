@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyLines, exportRows, fromCsv, literal, newTextFile, parseCsv, toCsv } from './i18n';
+import { translationTables, applyLines, exportRows, fromCsv, literal, newTextFile, parseCsv, toCsv } from './i18n';
 import { builtInText, type TextSource } from '../src/i18n/sources';
 
 const file = (owner: string, code: string, strings: Record<string, string>): TextSource => ({
@@ -58,4 +58,14 @@ describe('translator sheet', () => {
     const s = `it's a \\ "test"\nline\ttab`;
     expect(new Function(`return ${literal(s)}`)()).toBe(s);
   });
+});
+
+it('packs owners by language and leaves the English fallback in the client', () => {
+  const files = [
+    file('first', 'en', { a: 'One' }),
+    file('first', 'fr', { a: 'Un' }),
+    file('second', 'fr', { b: 'Deux' }),
+    file('first', 'zh-Hant', { a: '一' }),
+  ];
+  expect(translationTables(files)).toEqual({ fr: { a: 'Un', b: 'Deux' }, 'zh-Hant': { a: '一' } });
 });

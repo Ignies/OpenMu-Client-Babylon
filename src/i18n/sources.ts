@@ -5,7 +5,8 @@
  * `versions/shared/items/all.ts`.
  */
 
-import type { TextStrings } from './registry';
+import type { LanguageLayer } from './layer';
+import { SOURCE_CODE, type TextStrings } from './registry';
 
 export type TextSource = {
   /** Repo-relative file, e.g. `src/modules/party/i18n/fr.ts`. */
@@ -29,6 +30,12 @@ function source(path: string, strings: TextStrings): TextSource {
 }
 
 function globbed(): Record<string, TextStrings> {
+  if (import.meta.env.PROD) {
+    return import.meta.glob<TextStrings>(
+      ['/src/**/i18n/en.ts', '/src/i18n/text/en.ts', '/versions/shared/**/i18n/en.ts'],
+      { eager: true, import: 'default' }
+    );
+  }
   return import.meta.glob<TextStrings>(
     ['/src/**/i18n/*.ts', '/src/i18n/text/*.ts', '/versions/shared/**/i18n/*.ts', '!/src/i18n/*.ts', '!**/*.test.ts'],
     { eager: true, import: 'default' }
@@ -60,7 +67,7 @@ function walked(): Record<string, TextStrings> {
   return out;
 }
 
-/** Every built-in text file, sorted by path. */
+/** Sorted by owner path. Only English is eager in production. */
 export function builtInText(): TextSource[] {
   let files: Record<string, TextStrings>;
   try {
@@ -71,4 +78,34 @@ export function builtInText(): TextSource[] {
   return Object.entries(files)
     .map(([path, strings]) => source(path, strings))
     .sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+}
+
+async function fetchTranslation(code: string): Promise<TextStrings> {
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), 8000);
+  try {
+    const response = await fetch(`./assets/language-${code}-${BUILD_ID}.json`, { signal: abort.signal });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const table: unknown = await response.json();
+    if (
+      !table || typeof table !== 'object' || Array.isArray(table) ||
+      !Object.keys(table).length || Object.values(table).some(value => typeof value !== 'string')
+    ) {
+      throw new Error('Invalid language table');
+    }
+    return table as TextStrings;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Vite emits one JSON file per translation. Dev, tests and the translator load all text up front. */
+export function deferredText(layers: readonly LanguageLayer[]): Map<string, () => Promise<TextStrings>> {
+  const loaders = new Map<string, () => Promise<TextStrings>>();
+  if (import.meta.env?.PROD) {
+    for (const { code } of layers) {
+      if (code !== SOURCE_CODE) loaders.set(code, () => fetchTranslation(code));
+    }
+  }
+  return loaders;
 }
