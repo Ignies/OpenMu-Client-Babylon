@@ -12,8 +12,10 @@
 
 import { makeAutoObservable, runInAction } from 'mobx';
 import { LocalStorage } from '../core/localStorage';
-import { ENGLISH, SOURCE_CODE, lineOf, onTextRegistered, registerText } from './registry';
-import { builtInText } from './sources';
+import {
+  ENGLISH, SOURCE_CODE, installTranslation, lineOf, onTextRegistered, registerText,
+} from './registry';
+import { builtInText, deferredText } from './sources';
 import type { LanguageDataPack, LanguageLayer } from './layer';
 import type { PackRepairs } from './packRepairs';
 import type { ItemNameFixes } from './itemNames';
@@ -37,8 +39,27 @@ export interface TextOwners {
 /** Every built-in key: the union of all owners' English keys. */
 export type TextKey = { [O in keyof TextOwners]: keyof TextOwners[O] }[keyof TextOwners] & string;
 
-// Built-in text: every owner's files, registered once at load.
+// English is always available for server messages and line-by-line fallback.
 for (const file of builtInText()) registerText(file.code, file.strings);
+
+const deferred = deferredText(LANGUAGE_LAYERS);
+const pending = new Map<string, Promise<void>>();
+
+function loadTranslation(code: string): Promise<void> | undefined {
+  const read = deferred.get(code);
+  if (!read) return;
+  let request = pending.get(code);
+  if (!request) {
+    request = read()
+      .then(strings => {
+        installTranslation(code, strings);
+        deferred.delete(code);
+      })
+      .finally(() => pending.delete(code));
+    pending.set(code, request);
+  }
+  return request;
+}
 
 type Params = Record<string, string | number>;
 
@@ -129,8 +150,8 @@ function cookie(name: string): string | null {
   return null;
 }
 
-function load(layers: readonly LanguageLayer[]): string {
-  const picked = pickLanguage(layers, {
+function bootLanguage(layers: readonly LanguageLayer[]) {
+  return pickLanguage(layers, {
     query: typeof location === 'undefined' ? null : new URLSearchParams(location.search).get('lang'),
     stored: LocalStorage.load(LANGUAGE_KEY),
     cookie: cookie(LANGUAGE_KEY),
@@ -139,33 +160,35 @@ function load(layers: readonly LanguageLayer[]): string {
         ? []
         : [...(navigator.languages ?? []), navigator.language].filter(Boolean),
   });
-  if (picked.fromLink) LocalStorage.save(LANGUAGE_KEY, picked.code);
-  return picked.code;
 }
 
 class I18n {
   private readonly layers: LanguageLayer[] = [...LANGUAGE_LAYERS];
 
   /** The active BCP-47 code. Observable - this is what redraws the UI. */
-  private code: string;
+  private code = FALLBACK_CODE;
+  private selection = 0;
+  readonly ready: Promise<void>;
 
   /** Bumped by every `registerText`, so text that arrives late redraws too. */
   private revision = 0;
 
   constructor() {
-    this.code = load(this.layers);
+    const picked = bootLanguage(this.layers);
     onTextRegistered(() => runInAction(() => this.revision++));
 
     // `t` and `translated` stay plain methods: MobX runs an action untracked,
     // and a `t()` that did not register a dependency would leave every string
     // on screen frozen at the language the component first rendered in.
-    makeAutoObservable<this, 'layers'>(this, {
+    makeAutoObservable<this, 'layers' | 'selection'>(this, {
       layers: false,
+      selection: false,
+      ready: false,
       t: false,
       translated: false,
     });
 
-    this.applyDocumentLanguage();
+    this.ready = this.select(picked.code, { boot: true, persist: picked.fromLink });
   }
 
   // ---- readers -----------------------------------------------------------
@@ -239,18 +262,38 @@ class I18n {
 
   // ---- commands ----------------------------------------------------------
 
-  setLanguage(code: string): void {
-    if (code === this.code) return;
+  setLanguage(code: string): Promise<void> {
+    return this.select(code, { boot: false, persist: true });
+  }
+
+  private async select(code: string, { boot, persist }: { boot: boolean; persist: boolean }): Promise<void> {
     if (!this.layers.some(l => l.code === code)) return;
+    // Reselecting the active language also cancels a slower earlier choice.
+    const selection = ++this.selection;
+    if (!boot && code === this.code) return;
+
+    const request = loadTranslation(code);
+    if (request) {
+      try {
+        await request;
+      } catch (error) {
+        if (selection !== this.selection) return;
+        console.warn(`Could not load language ${code}`, error);
+        if (boot) this.applyDocumentLanguage();
+        return;
+      }
+      if (selection !== this.selection) return;
+    }
 
     runInAction(() => {
       this.code = code;
+      if (persist) LocalStorage.save(LANGUAGE_KEY, code);
+      this.applyDocumentLanguage();
     });
 
-    LocalStorage.save(LANGUAGE_KEY, code);
-    this.applyDocumentLanguage();
-
-    for (const listener of listeners) listener(this.code);
+    if (!boot) {
+      for (const listener of listeners) listener(code);
+    }
   }
 
   /** Runtime add (a version pack, a mod); returns the unregister. */
@@ -291,7 +334,7 @@ export const i18n = new I18n();
 
 // Dev only: a language that has fallen behind the catalogue shows English for
 // the keys it is missing, which is easy to miss on screen. Say so once.
-if (import.meta.env?.DEV) {
+if (import.meta.env?.DEV && !deferred.size) {
   const keys = Object.keys(ENGLISH);
 
   for (const layer of LANGUAGE_LAYERS) {

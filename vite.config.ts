@@ -1,5 +1,6 @@
 /// <reference types="vitest/config" />
 import { defineConfig, type Plugin } from 'vite';
+import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
 const alias = [
@@ -9,6 +10,25 @@ const alias = [
 
 /** One id per build: the asset worker is registered with it and open tabs compare it (`src/app/buildCheck.ts`). */
 const BUILD = process.env.GITHUB_SHA?.slice(0, 12) || Date.now().toString(36);
+
+/** Reuse the translator's Bun reader so each language needs just one request. */
+const translations = (): Plugin => ({
+  name: 'mu-translations',
+  apply: 'build',
+  generateBundle() {
+    const json = execFileSync('bun', ['tools/i18n.ts', 'bundle'], {
+      encoding: 'utf8',
+      maxBuffer: 32 * 1024 * 1024,
+    });
+    for (const [code, table] of Object.entries(JSON.parse(json))) {
+      this.emitFile({
+        type: 'asset',
+        fileName: `assets/language-${code}-${BUILD}.json`,
+        source: JSON.stringify(table),
+      });
+    }
+  },
+});
 
 /** Writes `build.json` next to index.html: what a tab left open across a deploy compares its own build with. */
 const buildManifest = (): Plugin => ({
@@ -31,7 +51,7 @@ const DEBUG_LOGS = ['console.log', 'console.debug', 'console.trace'];
 
 export default defineConfig(({ command }) => ({
   base: './',
-  plugins: [buildManifest()],
+  plugins: [buildManifest(), translations()],
   esbuild: command === 'build' ? { pure: DEBUG_LOGS } : undefined,
   resolve: { alias },
   /**

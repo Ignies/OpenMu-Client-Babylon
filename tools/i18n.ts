@@ -1,6 +1,7 @@
 // The translator's sheet: one language's every key in one CSV, and back into the owner files.
 //   bun tools/i18n.ts export <code> [file.csv]   (stdout without a file)
 //   bun tools/i18n.ts import <code> <file.csv>
+//   bun tools/i18n.ts bundle   (non-English tables for the Vite build)
 // Columns: owner, key, english, translation. See docs/how_to/translate_text.md.
 import ts from 'typescript';
 import { existsSync, readFileSync, writeFileSync } from 'fs';
@@ -192,16 +193,27 @@ function importSheet(code: string, csv: string): void {
   console.log(`${code}: ${changed} lines changed, ${added} added, in ${written} files`);
 }
 
+export function translationTables(files: readonly TextSource[]): Record<string, Record<string, string>> {
+  const tables: Record<string, Record<string, string>> = Object.create(null);
+  for (const { code, strings } of files) {
+    if (code === 'en') continue;
+    Object.assign(tables[code] ??= Object.create(null), strings);
+  }
+  return tables;
+}
+
 if (import.meta.main) {
   const [verb, code, file] = process.argv.slice(2);
-  if (verb === 'export' && code) {
+  if (verb === 'bundle') {
+    process.stdout.write(JSON.stringify(translationTables(builtInText())));
+  } else if (verb === 'export' && code) {
     const csv = toCsv(exportRows(builtInText(), code));
     if (file) writeFileSync(file, csv);
     else process.stdout.write(csv);
   } else if (verb === 'import' && code && file) {
     importSheet(code, readFileSync(file, 'utf8'));
   } else {
-    console.error('usage: bun tools/i18n.ts export <code> [file.csv] | import <code> <file.csv>');
+    console.error('usage: bun tools/i18n.ts export <code> [file.csv] | import <code> <file.csv> | bundle');
     process.exit(1);
   }
 }

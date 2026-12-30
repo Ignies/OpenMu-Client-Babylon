@@ -37,6 +37,7 @@ and how to run it.
 
 ## Language packs and text
 - `i18n.ts`: the translator's CSV, out of and back into the owners' `i18n/<code>.ts` files.
+  Vite uses its `bundle` command to collect non-English text by language.
 - `localPacks.ts`, `packTexts.ts`, `mapBanners.ts`, `questWords.ts`, `packs/`: the generated
   `Data/Local/<pack>/` language packs. `GENERATED_PACKS` in `localPacks.ts` is the one list of
   them (tag, folder, code page). `localPacks.ts` writes item, monster and warp names;
