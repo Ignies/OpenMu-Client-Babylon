@@ -182,6 +182,22 @@ function handleRespawnAfterDeath(packet: DataView) {
       world!.removeComponent(playerEntity, 'dying');
       playerEntity.modelObject?.setAlpha(1);
     }
+
+    // A cross-map respawn must discard pending input before handing off to the warp.
+    playerEntity.playerMoveTo.handled = true;
+    if (playerEntity.movement) {
+      playerEntity.movement.velocity.x = 0;
+      playerEntity.movement.velocity.y = 0;
+    }
+    const { pathfinding } = playerEntity;
+    pathfinding.path = null;
+    pathfinding.from = { x: pos.x, y: pos.y };
+    pathfinding.to = { x: pos.x, y: pos.y };
+  }
+  if (world) {
+    world.attackTarget = null;
+    world.talkTarget = null;
+    world.pickupTarget = null;
   }
 
   if (!world || world.mapIndex !== p.MapNumber) {
@@ -196,23 +212,6 @@ function handleRespawnAfterDeath(packet: DataView) {
   playerPos.z = pos.y;
   playerPos.y = world.getTerrainHeight(pos.x, pos.y);
   playerEntity.transform.rot.y = convertDirectionToAngle(p.Direction);
-
-  // Whatever the hero was doing when it died is over: a pending approach walk
-  // or attack target would otherwise drag the client hero back to the death
-  // tile with no WalkRequest (seen once live: 46-tile resync).
-  playerEntity.playerMoveTo.handled = true;
-  if (playerEntity.movement) {
-    playerEntity.movement.velocity.x = 0;
-    playerEntity.movement.velocity.y = 0;
-  }
-  world.attackTarget = null;
-  world.talkTarget = null;
-  world.pickupTarget = null;
-
-  const { pathfinding } = playerEntity;
-  pathfinding.path = null;
-  pathfinding.from = { x: pos.x, y: pos.y };
-  pathfinding.to = { x: pos.x, y: pos.y };
 }
 
 type LevelUpdateView = Pick<
