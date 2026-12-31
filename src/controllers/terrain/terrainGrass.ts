@@ -1084,19 +1084,33 @@ function createGrassField(
     const bx = (key % BLOCKS_PER_SIDE) * BLOCK_TILES;
     const bz = Math.floor(key / BLOCKS_PER_SIDE) * BLOCK_TILES;
 
-    const roots: number[] = [];
-    const tints: number[] = [];
-    const bake: [number, number, number] = [0, 0, 0];
+    const endX = Math.min(bx + BLOCK_TILES, TERRAIN_SIZE - 1);
+    const endZ = Math.min(bz + BLOCK_TILES, TERRAIN_SIZE - 1);
     const tile = { weight: 0, slot: 0 };
+
+    // Count the block first so both instance buffers can be filled in place.
+    let blades = 0;
+    for (let z = bz; z < endZ; z++) {
+      for (let x = bx; x < endX; x++) {
+        grassAt(x, z, tile);
+        blades += Math.round(tile.weight * perTile);
+      }
+    }
+    if (!blades) {
+      blocks.set(key, null);
+      return;
+    }
+
+    const roots = new Float32Array(blades * 4);
+    const tints = new Float32Array(roots.length);
+    const bake: [number, number, number] = [0, 0, 0];
+    let offset = 0;
 
     let minY = Infinity;
     let maxY = -Infinity;
 
-    for (let z = bz; z < bz + BLOCK_TILES; z++) {
-      for (let x = bx; x < bx + BLOCK_TILES; x++) {
-        // The last row and column have no far corner to interpolate to.
-        if (x >= TERRAIN_SIZE - 1 || z >= TERRAIN_SIZE - 1) continue;
-
+    for (let z = bz; z < endZ; z++) {
+      for (let x = bx; x < endX; x++) {
         grassAt(x, z, tile);
 
         if (tile.weight <= 0) continue;
@@ -1126,20 +1140,20 @@ function createGrassField(
           // The slot rides in the integer part and the hash in the fraction:
           // one attribute carries which tile texture tints the blade and
           // every per-blade random the vertex shader needs.
-          roots.push(fx, y, fz, slot + Math.min(hh, 0.999999));
-          tints.push(bake[0], bake[1], bake[2], height);
+          roots[offset] = fx;
+          roots[offset + 1] = y;
+          roots[offset + 2] = fz;
+          roots[offset + 3] = slot + Math.min(hh, 0.999999);
+          tints[offset] = bake[0];
+          tints[offset + 1] = bake[1];
+          tints[offset + 2] = bake[2];
+          tints[offset + 3] = height;
+          offset += 4;
 
           if (y < minY) minY = y;
           if (y + height > maxY) maxY = y + height;
         }
       }
-    }
-
-    if (!roots.length) {
-      // Nothing grows here. Recorded so residency does not retry it every
-      // frame for as long as the player stands nearby.
-      blocks.set(key, null);
-      return;
     }
 
     const mesh = new Mesh(`_grass_${key}`, scene);
@@ -1150,8 +1164,8 @@ function createGrassField(
     mesh.doNotSyncBoundingInfo = true;
     mesh.alwaysSelectAsActiveMesh = false;
 
-    mesh.thinInstanceSetBuffer('iRoot', new Float32Array(roots), 4, true);
-    mesh.thinInstanceSetBuffer('iTint', new Float32Array(tints), 4, true);
+    mesh.thinInstanceSetBuffer('iRoot', roots, 4, true);
+    mesh.thinInstanceSetBuffer('iTint', tints, 4, true);
 
     // `forcedInstanceCount`, not `thinInstanceCount`: the latter's setter
     // sizes itself against the *matrix* buffer and silently ignores any
@@ -1160,7 +1174,7 @@ function createGrassField(
     // the vertex shader rebuilds from `iRoot.w` in two instructions. Both
     // satisfy `hasThinInstances` and both drive the instanced draw
     // (mesh.js:205, :1542).
-    mesh.forcedInstanceCount = roots.length / 4;
+    mesh.forcedInstanceCount = blades;
 
     // Set by hand: `thinInstanceRefreshBoundingInfo` derives bounds from a
     // matrix buffer this layer deliberately does not carry, and the block
