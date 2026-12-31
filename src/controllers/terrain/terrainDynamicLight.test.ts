@@ -167,6 +167,33 @@ describe('terrainLightTouchesSample', () => {
 });
 
 describe('the bilinear sample', () => {
+  it('uses one footprint for the bake and a fully pooled torch', () => {
+    const field = new Float32Array(TERRAIN_SIZE * TERRAIN_SIZE * 3);
+    field[(45 * TERRAIN_SIZE + 32) * 3 + 1] = 1;
+    initTerrainDynamicLight(field);
+    const torch = emitter(32, 45, 1, { r: 1, g: 0.5, b: 0 });
+    const dispose = registerTerrainLight(torch);
+    updateTerrainDynamicLight(16, true, new Map([[torch, 1]]));
+    const out = { x: 0, y: 0, z: 0 };
+    const floor = vi.spyOn(Math, 'floor');
+    try {
+      const ok = requestBodyTerrainLight(32.5, 45.5, out);
+      const calls = floor.mock.calls.length;
+      expect(ok).toBe(true);
+      expect(out).toEqual({ x: 0.15, y: 0.25, z: 0 });
+      expect(calls).toBeLessThanOrEqual(2);
+    } finally {
+      floor.mockRestore();
+      dispose();
+      updateTerrainDynamicLight(32);
+    }
+    expect(requestBodyTerrainLight(32.5, 45.5, out)).toBe(true);
+    expect(out).toEqual({ x: 0, y: 0.25, z: 0 });
+    expect(requestBodyTerrainLight(TERRAIN_SIZE - 1, 0, out)).toBe(false);
+    expect(out).toEqual({ x: 0, y: 0.25, z: 0 });
+  });
+
+
   it('matches the per-channel closure it replaced, bit for bit', () => {
     const random = rng(11);
     const baked = bakedField(random);

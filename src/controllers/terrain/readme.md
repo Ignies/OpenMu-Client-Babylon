@@ -179,3 +179,4 @@ water, ground picks, minimap data and the base class for map objects. There is n
 - `terrainDynamicLight.ts` (`requestBodyTerrainLight`): the ground adds the dynamic light, an
   object multiplies by BodyLight, so with a black bake (Atlans has stretches at (0, 0, 0.02)) no
   torch reaches a monster. The floor uses `bodyLift`, the share the point-light pool does not take.
+  Both fields use the same four tile offsets and weights for each body sample.
