@@ -474,8 +474,6 @@ export function requestBakedTerrainLight(
   return baked ? sampleBilinear(baked, x, y, out) : false;
 }
 
-const bodyDelta = { x: 0, y: 0, z: 0 };
-
 /**
  * How much of the tile's dynamic light a surface takes as exposure.
  *
@@ -496,63 +494,43 @@ export function requestBodyTerrainLight(
   y: number,
   out: { x: number; y: number; z: number }
 ): boolean {
-  if (!requestBakedTerrainLight(x, y, out)) return false;
-
-  if (!wasActive || !bodyLift || !sampleBilinear(bodyLift, x, y, bodyDelta)) {
-    return true;
-  }
-
-  const r = bodyDelta.x * BODY_LIFT_SHARE;
-  const g = bodyDelta.y * BODY_LIFT_SHARE;
-  const b = bodyDelta.z * BODY_LIFT_SHARE;
-
-  if (r > out.x) out.x = r;
-  if (g > out.y) out.y = g;
-  if (b > out.z) out.z = b;
-
-  return true;
+  return baked ? sampleBilinear(baked, x, y, out, wasActive ? bodyLift : null) : false;
 }
 
 function sampleBilinear(
   field: Float32Array,
   x: number,
   y: number,
-  out: { x: number; y: number; z: number }
+  out: { x: number; y: number; z: number },
+  lift?: Float32Array | null
 ): boolean {
-  const xi = Math.floor(x);
-  const yi = Math.floor(y);
+  const xi = Math.floor(x), yi = Math.floor(y);
+  if (xi < 0 || yi < 0 || xi >= TERRAIN_SIZE - 1 || yi >= TERRAIN_SIZE - 1) return false;
 
-  if (xi < 0 || yi < 0 || xi >= TERRAIN_SIZE - 1 || yi >= TERRAIN_SIZE - 1) {
-    return false;
+  // The bounds check excludes both wrapping edges. The bake and the
+  // dynamic exposure use the same four neighbours and interpolation.
+  const base = TERRAIN_INDEX(xi, yi) * CHANNELS;
+  const xd = x - xi, yd = y - yi;
+  out.x = bilinearChannel(field, base, xd, yd);
+  out.y = bilinearChannel(field, base + 1, xd, yd);
+  out.z = bilinearChannel(field, base + 2, xd, yd);
+
+  if (lift) {
+    const r = bilinearChannel(lift, base, xd, yd) * BODY_LIFT_SHARE;
+    const g = bilinearChannel(lift, base + 1, xd, yd) * BODY_LIFT_SHARE;
+    const b = bilinearChannel(lift, base + 2, xd, yd) * BODY_LIFT_SHARE;
+    if (r > out.x) out.x = r;
+    if (g > out.y) out.y = g;
+    if (b > out.z) out.z = b;
   }
-
-  const i1 = TERRAIN_INDEX(xi, yi) * CHANNELS;
-  const i2 = TERRAIN_INDEX(xi + 1, yi) * CHANNELS;
-  const i3 = TERRAIN_INDEX(xi + 1, yi + 1) * CHANNELS;
-  const i4 = TERRAIN_INDEX(xi, yi + 1) * CHANNELS;
-
-  const xd = x - xi;
-  const yd = y - yi;
-
-  out.x = bilinearChannel(field, i1, i2, i3, i4, xd, yd);
-  out.y = bilinearChannel(field, i1 + 1, i2 + 1, i3 + 1, i4 + 1, xd, yd);
-  out.z = bilinearChannel(field, i1 + 2, i2 + 2, i3 + 2, i4 + 2, xd, yd);
-
   return true;
 }
 
-function bilinearChannel(
-  field: Float32Array,
-  i1: number,
-  i2: number,
-  i3: number,
-  i4: number,
-  xd: number,
-  yd: number
-): number {
-  const left = field[i1] + (field[i4] - field[i1]) * yd;
-  const right = field[i2] + (field[i3] - field[i2]) * yd;
-
+const ROW = TERRAIN_SIZE * CHANNELS;
+function bilinearChannel(field: Float32Array, i: number, xd: number, yd: number): number {
+  const j = i + CHANNELS;
+  const left = field[i] + (field[i + ROW] - field[i]) * yd;
+  const right = field[j] + (field[j + ROW] - field[j]) * yd;
   return left + (right - left) * xd;
 }
 
